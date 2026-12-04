@@ -4,8 +4,9 @@ import 'package:archive/archive.dart';
 import 'heroes.dart';
 
 // Accept a complete standard pack (8) or a complete tier pack (32). No extraction to disk.
+const maxHeroPackBytes=20*1024*1024;
 Map<String,String> decodeHeroPack(Uint8List bytes){
-  if(bytes.isEmpty||bytes.length>20*1024*1024)throw const FormatException('ZIP zu gross oder leer');
+  if(bytes.isEmpty||bytes.length>maxHeroPackBytes)throw const FormatException('ZIP zu gross oder leer');
   final archive=ZipDecoder().decodeBytes(bytes,verify:true);
   if(archive.files.length>96)throw const FormatException('Zu viele Dateien');
   final expected={for(final k in allHeroKinds)'hero_${k.id}.webp':k.id};

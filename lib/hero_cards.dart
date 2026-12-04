@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:file_selector/file_selector.dart';
 import 'game.dart';
 import 'heroes.dart';
 import 'hero_artwork.dart';
@@ -65,10 +65,16 @@ class _HeroCardsPageState extends State<HeroCardsPage>{
   Future<void> importPack()async{
     if(importing)return;setState(()=>importing=true);
     try{
-      final choice=await FilePicker.platform.pickFiles(type:FileType.custom,allowedExtensions:['zip'],withData:true);
+      final choice=await openFile(acceptedTypeGroups:const [
+        XTypeGroup(label:'Heldenkarten ZIP',extensions:['zip'],
+          uniformTypeIdentifiers:['public.zip-archive']),
+      ]);
       if(choice==null||!mounted)return;
-      final bytes=choice.files.single.bytes;
-      if(bytes==null)throw const FormatException('ZIP nicht lesbar');
+      final length=await choice.length();
+      if(!mounted)return;
+      if(length<=0||length>maxHeroPackBytes)throw const FormatException('ZIP zu gross oder leer');
+      final bytes=await choice.readAsBytes();
+      if(!mounted)return;
       final pack=decodeHeroPack(bytes);
       g.heroes.portraits.addAll(pack);update();
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('${pack.length} Originalkarten importiert.')));
