@@ -1,0 +1,14 @@
+.dart_tool/
+.packages
+build/
+.flutter-plugins*
+.idea/
+*.iml
+android/local.properties
+ios/Pods/
+
+# Generated build artwork and administrative boundary data
+assets/game/conqaro_logo_transparent.png
+assets/game/conqaro_launcher.png
+assets/game/conqaro_adaptive.png
+assets/game/dach_region.json

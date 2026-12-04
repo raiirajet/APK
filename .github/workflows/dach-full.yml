@@ -1,0 +1,79 @@
+name: DACH full geodata import (review only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dach-full-import
+  cancel-in-progress: false
+jobs:
+  boundaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'shapely>=2,<3'
+      - run: |
+          python - <<'PY'
+          import json, sys
+          from pathlib import Path
+          from shapely.geometry import shape
+          sys.path.insert(0,'tool')
+          from import_dach_data import fetch, save, ISO
+          for country, iso in ISO.items():
+              raw=fetch(f'https://www.geoboundaries.org/api/current/gbOpen/{iso}/ADM0/')
+              meta=json.loads(raw)
+              geo=fetch(meta['gjDownloadURL'])
+              data=json.loads(geo)
+              if data.get('type')!='FeatureCollection' or not data.get('features'): raise ValueError(country)
+              for f in data['features']:
+                  g=shape(f['geometry'])
+                  if not g.is_valid or g.is_empty or g.geom_type not in ('Polygon','MultiPolygon'): raise ValueError(country)
+              save(Path(f'data/borders/{country}.geojson'),geo)
+              save(Path(f'data/borders/{country}-source.json'),raw)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DACH-full-boundaries
+          path: data/borders/
+          retention-days: 3
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        region: [CH, AT, baden-wuerttemberg, bayern, brandenburg, hamburg, hessen, mecklenburg-vorpommern, niedersachsen, nordrhein-westfalen, rheinland-pfalz, saarland, sachsen, sachsen-anhalt, schleswig-holstein, thueringen]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update -qq && sudo apt-get install -y osmium-tool
+      - run: pip install 'osmium>=4,<5' 'shapely>=2,<3'
+      - run: python -m py_compile tool/import_dach_full.py
+      - run: python tool/import_dach_full.py --region "${{ matrix.region }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DACH-review-${{ matrix.region }}
+          path: data/full/${{ matrix.region }}/
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: warn
+  verify:
+    runs-on: ubuntu-latest
+    needs: [boundaries, extract]
+    if: always()
+    timeout-minutes: 5
+    steps:
+      - run: |
+          echo "Boundaries: ${{ needs.boundaries.result }}"
+          echo "Regional extracts: ${{ needs.extract.result }}"
+          test "${{ needs.boundaries.result }}" = success
+          test "${{ needs.extract.result }}" = success
+          echo "All import jobs succeeded. Review artifacts are NOT approved game cells."

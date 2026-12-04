@@ -1,0 +1,40 @@
+name: conqaro
+description: Local CONQARO development edition
+publish_to: none
+version: 0.8.8+17
+environment:
+  sdk: '>=3.6.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_map: 7.0.2
+  latlong2: ^0.9.1
+  h3_flutter: 0.8.0
+  geolocator: ^13.0.2
+  shared_preferences: ^2.3.5
+  http: ^1.2.2
+  url_launcher: ^6.3.1
+  image_picker: ^1.1.2
+  file_picker: ^8.3.7
+  archive: ^4.0.7
+  flutter_svg: ^2.0.17
+  crypto: ^3.0.6
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.4
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/game/
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: assets/game/conqaro_launcher.png
+  adaptive_icon_background: '#050B14'
+  adaptive_icon_foreground: assets/game/conqaro_adaptive.png
+  adaptive_icon_foreground_inset: 0
+  remove_alpha_ios: true

@@ -1,0 +1,31 @@
+name: DACH safety data import (review only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dach-geodata-import
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install 'shapely>=2,<3'
+      - run: npm install --global osmtogeojson@3.0.0-beta.5
+      - run: python -m py_compile tool/import_dach_data.py
+      - run: python tool/import_dach_data.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DACH-geodata-review
+          path: data/import/
+          retention-days: 7
+          if-no-files-found: warn

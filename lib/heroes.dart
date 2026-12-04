@@ -1,0 +1,118 @@
+import 'dart:math';
+
+class HeroKind {
+  final String id,name,rarity,ability;
+  final int attack,defense,price;
+  const HeroKind(this.id,this.name,this.rarity,this.attack,this.defense,this.price,this.ability);
+}
+const heroKinds = [
+  HeroKind('sword','Schwertkämpfer','Gewöhnlich',40,30,80,'Allrounder'),
+  HeroKind('archer','Bogenschütze','Gewöhnlich',55,20,100,'+20 % Angriff gegen Schildwächter'),
+  HeroKind('guard','Schildwächter','Selten',20,75,180,'+25 % Verteidigung gegen Reiter'),
+  HeroKind('rider','Reiter','Selten',80,35,220,'+25 % Angriff gegen Bogenschützen'),
+  HeroKind('assassin','Assassine','Episch',90,15,400,'+20 % Angriff gegen Kommandanten'),
+  HeroKind('paladin','Paladin','Legendär',75,100,750,'20 % weniger Verwundungen (nicht stapelbar)'),
+  HeroKind('mage','Magier','Episch',100,25,450,'Halbiert den Gebäudebonus (nicht stapelbar)'),
+  HeroKind('commander','Kommandant','Legendär',60,60,800,'+10 % Kampfkraft (nicht stapelbar)'),
+];
+HeroKind? heroKind(String id) {
+  for(final k in heroKinds) { if(k.id==id) return k; }
+  return null;
+}
+class HeroUnit {
+  final int id;
+  final String kindId;
+  int level,readyAt;
+  String? assignment;
+  HeroUnit(this.id,this.kindId,{this.level=1,this.readyAt=0,this.assignment});
+  HeroKind get kind=>heroKind(kindId)!;
+  double get attack=>kind.attack*(1+(level-1)*.1);
+  double get defense=>kind.defense*(1+(level-1)*.1);
+  bool ready(int now)=>readyAt<=now;
+  Map<String,dynamic> toJson()=>{'id':id,'kind':kindId,'level':level,'readyAt':readyAt,'assignment':assignment};
+  factory HeroUnit.fromJson(Map<String,dynamic> j)=>HeroUnit(j['id'] as int,j['kind'] as String,level:(j['level'] as int? ??1).clamp(1,10).toInt(),readyAt:j['readyAt'] as int? ??0,assignment:j['assignment'] as String?);
+}
+class HeroBattle {
+  final double attack,defense;
+  const HeroBattle(this.attack,this.defense);
+  bool get attackerWins=>attack>defense;
+}
+int heroCapacity(int buildingLevel)=>[3,5,8,12,16,20][buildingLevel.clamp(1,6).toInt()-1];
+const heroAttackSlots=6;
+const heroAttackAssignment='attack';
+HeroBattle calculateHeroBattle(List<HeroUnit> attackers,List<HeroUnit> defenders,int buildingLevel) {
+  double share(List<HeroUnit> army,String kind)=>army.isEmpty?0.0:army.where((u)=>u.kindId==kind).length/army.length;
+  double a=0,d=0;
+  for(final u in attackers) {
+    final bonus=switch(u.kindId) {
+      'archer'=>.20*share(defenders,'guard'),
+      'rider'=>.25*share(defenders,'archer'),
+      'assassin'=>.20*share(defenders,'commander'),
+      _=>0.0,
+    };
+    a+=u.attack*(1+bonus);
+  }
+  for(final u in defenders) {
+    d+=u.defense*(1+(u.kindId=='guard' ? .25*share(attackers,'rider'):0.0));
+  }
+  if(attackers.any((u)=>u.kindId=='commander'))a*=1.1;
+  if(defenders.any((u)=>u.kindId=='commander'))d*=1.1;
+  final fort=[0.0,.05,.10,.20,.30,.40][buildingLevel.clamp(1,6).toInt()-1];
+  d*=1+fort*(attackers.any((u)=>u.kindId=='mage') ? .5:1);
+  return HeroBattle((a*100).round()/100,(d*100).round()/100);
+}
+List<HeroUnit> heroBotArmy(String owner,int level,{required bool attack}) {
+  final patterns=attack
+    ? <String,List<String>>{'Atlas':['sword','rider','archer','sword','mage','commander'],'Nova':['archer','assassin','sword','rider','mage','commander'],'Orion':['sword','guard','rider','sword','paladin','commander']}
+    : <String,List<String>>{'Atlas':['guard','sword','archer','paladin','guard','commander'],'Nova':['archer','guard','sword','mage','guard','commander'],'Orion':['guard','sword','guard','paladin','sword','commander']};
+  final pattern=patterns[owner]??patterns['Atlas']!;
+  final count=min(heroCapacity(level),min(6,level+2));
+  return List.generate(count,(i)=>HeroUnit(-i-1,pattern[i]));
+}
+class HeroRoster {
+  final units=<HeroUnit>[];
+  final reports=<String>[];
+  final portraits=<String,String>{};
+  int nextId=1;
+  HeroRoster({bool starter=true}) {
+    if(starter) {
+      for(final kind in heroKinds) { add(kind.id); }
+      add('sword');add('sword');add('guard');add('guard');
+    }
+  }
+  HeroUnit add(String kind,{String? assignment}) {
+    final u=HeroUnit(nextId++,kind,assignment:assignment);
+    units.add(u);
+    return u;
+  }
+  List<HeroUnit> assigned(String location,int now)=>units.where((u)=>u.assignment==location&&u.ready(now)).toList();
+  void report(String value) {
+    reports.insert(0,value);
+    if(reports.length>30)reports.removeLast();
+  }
+  int injure(List<HeroUnit> army,{required bool won,required double ratio,required int now}) {
+    final rate=ratio>=1.5?(won ? .05:.40):ratio>=1.2?(won ? .10:.30):(won ? .20:.25);
+    final protection=army.any((u)=>u.kindId=='paladin') ? .8:1.0;
+    final count=min(army.length-(won&&army.isNotEmpty?1:0),(army.length*rate*protection).round());
+    final ordered=[...army]..sort((a,b)=>a.id.compareTo(b.id));
+    for(final u in ordered.take(count)) {
+      u.readyAt=now+(won?15:60)*60000;
+      u.assignment=null;
+    }
+    return count;
+  }
+  Map<String,dynamic> toJson()=>{'units':units.map((u)=>u.toJson()).toList(),'nextId':nextId,'reports':reports,'portraits':portraits};
+  factory HeroRoster.fromJson(Map<String,dynamic> j) {
+    final r=HeroRoster(starter:false);
+    for(final raw in j['units']??[]) {
+      final m=Map<String,dynamic>.from(raw);
+      if(heroKind(m['kind'] as String)==null)continue;
+      final u=HeroUnit.fromJson(m);
+      if(u.id>0&&!r.units.any((v)=>v.id==u.id))r.units.add(u);
+    }
+    r.nextId=max(j['nextId'] as int? ??1,r.units.fold(0,(int a,u)=>max(a,u.id))+1);
+    r.reports.addAll(List<String>.from(j['reports']??[]).take(30));
+    r.portraits.addAll(Map<String,String>.from(j['portraits']??{}));
+    return r;
+  }
+}
