@@ -7,6 +7,10 @@ import 'package:flutter_map/flutter_map.dart';
 import 'app_interaction_test.dart' show TestGrid,MemoryRepository;
 
 void main(){
+ testWidgets('very narrow HUD fits without RenderFlex overflow',(tester)async{
+  await tester.pumpWidget(const MaterialApp(home:Scaffold(body:Center(child:SizedBox(width:88,child:MapHeaderStats(owned:12345,hourly:999.99,level:100)))))));
+  expect(tester.takeException(),isNull);
+ });
  for(final size in [const Size(320,640),const Size(390,740),const Size(750,440),const Size(900,700)]){
   testWidgets('compact map header and on-demand search at ${size.width}x${size.height}',(tester)async{
    await tester.binding.setSurfaceSize(size);

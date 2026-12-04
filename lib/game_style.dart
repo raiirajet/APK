@@ -20,13 +20,13 @@ class MapHeaderStats extends StatelessWidget {
  const MapHeaderStats({super.key,required this.owned,required this.hourly,required this.level});
  Widget stat(IconData icon,String label,String value,Color accent)=>Expanded(child:Padding(
    padding:const EdgeInsets.symmetric(horizontal:5),
-   child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[
+   child:FittedBox(fit:BoxFit.scaleDown,child:Row(mainAxisSize:MainAxisSize.min,children:[
      Icon(icon,size:17,color:accent),const SizedBox(width:4),
-     Flexible(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-       Text(label,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white70,fontSize:8,letterSpacing:.15,height:1.1)),
-       FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text(value,style:TextStyle(color:accent,fontSize:15,fontWeight:FontWeight.w800,height:1.1))),
-     ])),
-   ]),
+     Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+       Text(label,maxLines:1,style:const TextStyle(color:Colors.white70,fontSize:8,letterSpacing:.15,height:1.1)),
+       Text(value,style:TextStyle(color:accent,fontSize:15,fontWeight:FontWeight.w800,height:1.1)),
+     ]),
+   ])),
  ));
  @override Widget build(BuildContext context)=>Container(
    key:const ValueKey('newMapHud'),

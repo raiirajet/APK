@@ -56,6 +56,46 @@ void main(){
   expect(calculateHeroBattle([HeroUnit(1,'rider')],[HeroUnit(2,'archer')],1).attack,100);
   expect(calculateHeroBattle([HeroUnit(1,'commander')],[HeroUnit(2,'commander')],1).attackerWins,false);
  });
+ test('catalog has 32 unique cards with exact cumulative tier bonuses',(){
+  expect(allHeroKinds.length,32);
+  expect(allHeroKinds.map((k)=>k.id).toSet().length,32);
+  for(final base in heroKinds){
+    for(var tier=0;tier<4;tier++){
+      final k=heroKind(base.id+heroTierSuffixes[tier])!;
+      expect(k.classId,base.id);
+      expect(k.attack,base.attack+tier*10);
+      expect(k.defense,base.defense+tier*10);
+      expect(k.tier,tier);
+    }
+  }
+ });
+ test('premium cards retain abilities and can fight, defend and survive save/load',(){
+  expect(calculateHeroBattle([HeroUnit(1,'rider_premium')],[HeroUnit(2,'archer_elite')],1).attack,112.5);
+  expect(calculateHeroBattle([HeroUnit(1,'commander_mythic')],[],1).attack,99);
+  final g=Game(clock:()=>now)..tick();g.gold=100000;g.seed('home',owner:'me');g.seed('enemy');
+  expect(g.recruitCard('paladin_mythic'),true);
+  final p=g.heroes.units.last;
+  expect(p.defense,130);
+  expect(g.saveGarrison('home',{p.id}),true);
+  expect(g.availableHeroes.any((u)=>u.id==p.id),false);
+  final restored=Game.fromJson(g.toJson(),clock:()=>now);
+  expect(restored.heroGarrison('home').single.kindId,'paladin_mythic');
+  expect(restored.heroGarrison('home').single.defense,130);
+  expect(restored.saveGarrison('home',{}),true);
+  expect(restored.recruitCard('mage_mythic'),true);
+  final m=restored.heroes.units.last;
+  expect(restored.heroAttackPreview('enemy',{m.id}).attack,130);
+ });
+ test('full tier artwork ZIP is accepted; incomplete tier pack rejected',(){
+  final bytes=Uint8List.fromList([82,73,70,70,0,0,0,0,87,69,66,80]);
+  Uint8List pack(Iterable<HeroKind> kinds){
+    final archive=Archive();
+    for(final k in kinds)archive.addFile(ArchiveFile('hero_${k.id}.webp',bytes.length,bytes));
+    return Uint8List.fromList(ZipEncoder().encode(archive));
+  }
+  expect(decodeHeroPack(pack(allHeroKinds)).length,32);
+  expect(()=>decodeHeroPack(pack(allHeroKinds.take(31))),throwsFormatException);
+ });
  test('pack is all or nothing',(){
   expect(()=>decodeHeroPack(Uint8List(0)),throwsFormatException);
   final archive=Archive();final bytes=Uint8List.fromList([82,73,70,70,0,0,0,0,87,69,66,80]);

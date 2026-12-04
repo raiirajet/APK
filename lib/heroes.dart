@@ -3,7 +3,11 @@ import 'dart:math';
 class HeroKind {
   final String id,name,rarity,ability;
   final int attack,defense,price;
-  const HeroKind(this.id,this.name,this.rarity,this.attack,this.defense,this.price,this.ability);
+  final int tier;
+  const HeroKind(this.id,this.name,this.rarity,this.attack,this.defense,this.price,this.ability,{this.tier=0});
+  String get classId=>id.split('_').first;
+  String get tierName=>heroTierNames[tier];
+  String get title=>tier==0?name:'$name · $tierName';
 }
 const heroKinds = [
   HeroKind('sword','Schwertkämpfer','Gewöhnlich',40,30,80,'Allrounder'),
@@ -15,8 +19,18 @@ const heroKinds = [
   HeroKind('mage','Magier','Episch',100,25,450,'Halbiert den Gebäudebonus (nicht stapelbar)'),
   HeroKind('commander','Kommandant','Legendär',60,60,800,'+10 % Kampfkraft (nicht stapelbar)'),
 ];
+const heroTierNames=['Standard','Premium','Elite','Mythisch'];
+const heroTierSuffixes=['','_premium','_elite','_mythic'];
+final allHeroKinds=List<HeroKind>.unmodifiable([
+  for(var tier=0;tier<heroTierNames.length;tier++)
+    for(final base in heroKinds)
+      if(tier==0)base else HeroKind(
+        base.id+heroTierSuffixes[tier],base.name,base.rarity,
+        base.attack+tier*10,base.defense+tier*10,
+        base.price*(tier+1),base.ability,tier:tier),
+]);
 HeroKind? heroKind(String id) {
-  for(final k in heroKinds) { if(k.id==id) return k; }
+  for(final k in allHeroKinds) { if(k.id==id) return k; }
   return null;
 }
 class HeroUnit {
@@ -26,6 +40,7 @@ class HeroUnit {
   String? assignment;
   HeroUnit(this.id,this.kindId,{this.level=1,this.readyAt=0,this.assignment});
   HeroKind get kind=>heroKind(kindId)!;
+  String get classId=>kind.classId;
   double get attack=>kind.attack*(1+(level-1)*.1);
   double get defense=>kind.defense*(1+(level-1)*.1);
   bool ready(int now)=>readyAt<=now;
@@ -41,10 +56,10 @@ int heroCapacity(int buildingLevel)=>[3,5,8,12,16,20][buildingLevel.clamp(1,6).t
 const heroAttackSlots=6;
 const heroAttackAssignment='attack';
 HeroBattle calculateHeroBattle(List<HeroUnit> attackers,List<HeroUnit> defenders,int buildingLevel) {
-  double share(List<HeroUnit> army,String kind)=>army.isEmpty?0.0:army.where((u)=>u.kindId==kind).length/army.length;
+  double share(List<HeroUnit> army,String kind)=>army.isEmpty?0.0:army.where((u)=>u.classId==kind).length/army.length;
   double a=0,d=0;
   for(final u in attackers) {
-    final bonus=switch(u.kindId) {
+    final bonus=switch(u.classId) {
       'archer'=>.20*share(defenders,'guard'),
       'rider'=>.25*share(defenders,'archer'),
       'assassin'=>.20*share(defenders,'commander'),
@@ -53,12 +68,12 @@ HeroBattle calculateHeroBattle(List<HeroUnit> attackers,List<HeroUnit> defenders
     a+=u.attack*(1+bonus);
   }
   for(final u in defenders) {
-    d+=u.defense*(1+(u.kindId=='guard' ? .25*share(attackers,'rider'):0.0));
+    d+=u.defense*(1+(u.classId=='guard' ? .25*share(attackers,'rider'):0.0));
   }
-  if(attackers.any((u)=>u.kindId=='commander'))a*=1.1;
-  if(defenders.any((u)=>u.kindId=='commander'))d*=1.1;
+  if(attackers.any((u)=>u.classId=='commander'))a*=1.1;
+  if(defenders.any((u)=>u.classId=='commander'))d*=1.1;
   final fort=[0.0,.05,.10,.20,.30,.40][buildingLevel.clamp(1,6).toInt()-1];
-  d*=1+fort*(attackers.any((u)=>u.kindId=='mage') ? .5:1);
+  d*=1+fort*(attackers.any((u)=>u.classId=='mage') ? .5:1);
   return HeroBattle((a*100).round()/100,(d*100).round()/100);
 }
 List<HeroUnit> heroBotArmy(String owner,int level,{required bool attack}) {
@@ -92,7 +107,7 @@ class HeroRoster {
   }
   int injure(List<HeroUnit> army,{required bool won,required double ratio,required int now}) {
     final rate=ratio>=1.5?(won ? .05:.40):ratio>=1.2?(won ? .10:.30):(won ? .20:.25);
-    final protection=army.any((u)=>u.kindId=='paladin') ? .8:1.0;
+    final protection=army.any((u)=>u.classId=='paladin') ? .8:1.0;
     final count=min(army.length-(won&&army.isNotEmpty?1:0),(army.length*rate*protection).round());
     final ordered=[...army]..sort((a,b)=>a.id.compareTo(b.id));
     for(final u in ordered.take(count)) {
