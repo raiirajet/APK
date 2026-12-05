@@ -27,9 +27,9 @@ import 'minigames.dart';
 import 'premium.dart';
 
 class WorldPage extends StatefulWidget {
-  final Game game; final WorldGrid grid; final VoidCallback changed; final bool active,training;
+  final Game game; final WorldGrid grid; final VoidCallback changed; final bool active,training,guestDemo;
   final String? trainingTarget;final int trainingStep;final bool showTiles;final LatLng? trainingCenter;
-  const WorldPage({super.key,required this.game,required this.grid,required this.changed,required this.active,this.training=false,this.trainingTarget,this.trainingStep=0,this.showTiles=true,this.trainingCenter});
+  const WorldPage({super.key,required this.game,required this.grid,required this.changed,required this.active,this.training=false,this.guestDemo=false,this.trainingTarget,this.trainingStep=0,this.showTiles=true,this.trainingCenter});
   @override
   State<WorldPage> createState()=>WorldPageState();
 }
@@ -52,7 +52,7 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
   static const debugTools=bool.fromEnvironment('CONQARO_DEBUG_TOOLS',defaultValue:false);
   String? restriction(String id)=>widget.training?null:game.plotRestriction(id)??restrictions.get(id,()=>SafetyZones.forPlot(centerFor(id),pointsFor(grid.parse(id))));
   bool checkArea(String id){if(restriction(id)==null)return true;message(restriction(id)??'Sicherheitszone');return false;}
-  bool get motionAllowed=>widget.training&&fake||foreground&&motion.allowed(DateTime.now());
+  bool get motionAllowed=>foreground&&(widget.guestDemo||widget.training&&fake||motion.allowed(DateTime.now()));
   bool checkMotion(){if(motionAllowed)return true;message(motion.reason(DateTime.now()));return false;}
   int locationEpoch=0;
   void stopLocation(){locationEpoch++;locating=false;sub?.cancel();sub=null;motion.clearFix();gps=null;fixTime=null;accuracy=999;fake=false;rentCell=null;rentStart=null;rentDone=false;status='GPS nicht aktiviert';}
@@ -88,8 +88,9 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
   void message(String s){if(mounted)ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content:Text(s)));}
   bool get freshGps=>foreground&&widget.active&&motionAllowed&&gps!=null&&accuracy<=20&&(widget.training&&fake||(fixTime!=null&&DateTime.now().difference(fixTime!).inMilliseconds>=0&&DateTime.now().difference(fixTime!).inMilliseconds<=10000));
   // Rental and local duels retain the original physical-presence rule.
-  bool verified(String id)=>freshGps&&grid.id(gps!)==id&&restriction(id)==null;
+  bool verified(String id)=>widget.guestDemo?foreground&&widget.active:freshGps&&grid.id(gps!)==id&&restriction(id)==null;
   bool canCapture(String id){
+    if(widget.guestDemo)return foreground&&widget.active;
     if(!freshGps||restriction(id)!=null)return false;
     if(widget.training)return grid.id(gps!)==id;
     try{return SafetyZones.withinCaptureRadius(gps!,centerFor(id),accuracy);}
@@ -269,7 +270,14 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
       final art=zoom>=18.5?132.0:zoom>=18?112.0:detail?94.0:60.0;
       markers.add(Marker(point:centerFor(key),width:art+14,height:art+avatar+22,child:GestureDetector(onTap:()=>selectPlot(key),child:Column(mainAxisSize:MainAxisSize.min,children:[
         Row(mainAxisAlignment:MainAxisAlignment.center,children:[FrameAvatar(own?frameByName(game.frame):frames[6],size:avatar,photo:own?game.avatarPhoto:'',animate:false),const SizedBox(width:2),Container(padding:const EdgeInsets.all(2),decoration:BoxDecoration(color:Colors.black87,borderRadius:BorderRadius.circular(4)),child:Text('L${t.level}',style:const TextStyle(color:Colors.white,fontSize:9,fontWeight:FontWeight.bold)))]),
-        building(t,size:art,id:key),
+        SizedBox(width:art,height:art,child:Stack(alignment:Alignment.center,children:[
+          building(t,size:art,id:key),
+          if(detail&&own&&game.heroGarrison(key).isNotEmpty)
+            Positioned(bottom:0,right:0,child:Tooltip(message:'Stationierte Helden',child:Row(mainAxisSize:MainAxisSize.min,children:[
+              for(final u in game.heroGarrison(key).take(3))
+                SizedBox(width:art*.28,height:art*.42,child:HeroArt(game:game,kind:u.kind)),
+            ]))),
+        ])),
         if(detail)Container(padding:const EdgeInsets.symmetric(horizontal:3),decoration:BoxDecoration(color:Colors.black87,borderRadius:BorderRadius.circular(3)),child:Text(own?game.nickname:t.owner,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:9,fontWeight:FontWeight.bold)))
       ]))));
     }
@@ -432,7 +440,7 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
           SizedBox(width:double.infinity,child:GameButton(onPressed:claiming==null?()=>claim(id):null,child:Text(claiming==id?'Erobern · ${remaining}s':'Gebiet erobern'))),
           if(!widget.training||widget.trainingStep>=4)SizedBox(width:double.infinity,child:GameButton(onPressed:claiming==null&&game.freePlotsLeft>0?()=>buyFree(id):null,secondary:true,child:FittedBox(fit:BoxFit.scaleDown,child:Row(mainAxisSize:MainAxisSize.min,children:[const Text('Kaufen · '),CurrencyPrice(game.plotPrice(id),master:true),Text(' · ${game.freePlotsLeft}/2')])))),
         ],
-        if(!widget.training&&territory.owner=='me'&&restriction(id)==null)...[
+        if((!widget.training||widget.guestDemo)&&territory.owner=='me'&&restriction(id)==null)...[
           SizedBox(width:double.infinity,child:OutlinedButton.icon(key:const ValueKey('heroGarrison'),onPressed:game.busy(id)?null:()=>chooseGarrison(id),icon:const Icon(Icons.shield),label:Text('Karten verteidigen · ${game.heroGarrison(id).length}/${heroCapacity(territory.level)}'))),
           if(!game.protected(id)&&!game.busy(id))TextButton(onPressed:()=>chooseBotAttack(id),child:const Text('Bot-Angriff testen')),
         ],
@@ -442,7 +450,7 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
           const SizedBox(width:8),Flexible(child:GameButton(secondary:true,onPressed:()=>showPlotDesigns(context,game,id,widget.changed),child:const FittedBox(fit:BoxFit.scaleDown,child:Text('Design'))))
         ]),
         if(territory.owner.isNotEmpty&&territory.owner!='me'&&restriction(id)==null)...[
-          if(!widget.training)...[
+          if(!widget.training||widget.guestDemo)...[
             Text('Heldenkarten · ${game.heroDefenders(id).length} gegnerische Karten'),
             SizedBox(width:double.infinity,child:FilledButton.icon(key:const ValueKey('heroCardAttack'),onPressed:game.canDuel(id,'me',remote:false,verified:verified(id))?()=>chooseCardAttack(id,false):null,icon:const Icon(Icons.style),label:const Text('Mit Karten angreifen · 50 G'))),
             SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:game.canDuel(id,'me',remote:true,verified:false)&&game.remoteAllowed?()=>chooseCardAttack(id,true):null,icon:const Icon(Icons.public),label:Text('Karten-Fernangriff · ${Rules.remoteCosts[territory.level-1]} G'))),

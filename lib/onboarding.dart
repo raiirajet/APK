@@ -6,8 +6,8 @@ import 'buildings.dart';
 import 'package:latlong2/latlong.dart';
 
 class AccountGate extends StatefulWidget{
- final Game game;final VoidCallback changed;
- const AccountGate({super.key,required this.game,required this.changed});
+ final Game game;final VoidCallback changed;final VoidCallback? demo;
+ const AccountGate({super.key,required this.game,required this.changed,this.demo});
  @override State<AccountGate> createState()=>_AccountGateState();
 }
 class _AccountGateState extends State<AccountGate>{
@@ -22,6 +22,14 @@ class _AccountGateState extends State<AccountGate>{
   return Scaffold(backgroundColor:GameStyle.ink,body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:520),child:ListView(shrinkWrap:true,padding:const EdgeInsets.all(18),children:[
     const Center(child:BrandMark()),const SizedBox(height:12),
     const SizedBox(height:145,child:Stack(alignment:Alignment.center,children:[GlobeArt(size:145),GoldCoin(size:90)])),
+    if(widget.demo!=null)...[
+      GameButton(onPressed:widget.demo,child:const Row(key:ValueKey('startGuestDemo'),mainAxisAlignment:MainAxisAlignment.center,children:[
+        Icon(Icons.play_circle_outline),SizedBox(width:8),Text('Demo'),
+      ])),
+      const SizedBox(height:6),
+      const Text('Sofort spielen · ohne E-Mail, Passwort oder GPS-Freigabe. Separater Testspielstand.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70,fontSize:12)),
+      const SizedBox(height:14),
+    ],
     Container(decoration:GameStyle.panel(),padding:const EdgeInsets.all(18),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Text(verify?'Verifizierung':registering?'Registrieren':'Anmelden',textAlign:TextAlign.center,style:const TextStyle(color:GameStyle.gold,fontWeight:FontWeight.w900,fontSize:27)),
       const SizedBox(height:8),const Text('LOKALES TESTKONTO · Keine E-Mail wird versendet. Verwende nur erfundene Testdaten und ein Testpasswort.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white70,fontSize:12)),const SizedBox(height:14),

@@ -17,6 +17,7 @@ import 'strings.dart';
 import 'world.dart';
 import 'pages.dart';
 import 'hero_cards.dart';
+import 'heroes.dart';
 import 'intro.dart';
 import 'minigames.dart';
 import 'premium.dart';
@@ -66,8 +67,21 @@ class Conqaro extends StatefulWidget {
 }
 class _ConqaroState extends State<Conqaro> {
   late Game real=widget.game;
-  Game? training;
-  Game get game=>guide?training!:real;
+  Game? training,guestDemo;
+  Game get game=>guide?training!:(guestDemo??real);
+  void startGuestDemo(){
+    final demo=Game()..tick()..completeTutorial();
+    demo.gold=100000;demo.diamonds=1000;demo.nickname='Demo';
+    demo.dark=real.dark;demo.sound=real.sound;demo.vibration=real.vibration;
+    for(final k in allHeroKinds.where((k)=>k.tier>0)){demo.heroes.add(k.id);}
+    const center=LatLng(47.437,9.138);
+    final home=widget.grid.id(center);
+    demo.seed(home,owner:'me',level:3);
+    final others=widget.grid.nearby(center,10,1).map((id)=>id.toRadixString(16)).where((id)=>id!=home).toList();
+    for(var i=0;i<others.length&&i<3;i++){demo.seed(others[i],owner:['Atlas','Nova','Orion'][i],level:i+1);}
+    setState((){guestDemo=demo;tab=0;welcome=false;});
+  }
+  void exitGuestDemo(){setState((){guestDemo=null;tab=0;});}
   int guideStep=0;
   final mapKey=GlobalKey<WorldPageState>();
   String? trainingOwn,trainingEnemy;
@@ -106,6 +120,7 @@ class _ConqaroState extends State<Conqaro> {
       else if(guideStep==3&&training!.cell(trainingOwn!).level>=2){guideStep=4;}
       return;
     }
+    if(guestDemo!=null)return; // Never persist a guest session to the account.
     // Serialize queued snapshots so slow writes cannot overwrite newer state.
     try{queuedSnapshot=jsonEncode(real.toJson());unawaited(flushSave());}catch(_){if(mounted)setState(()=>saveError='Spielstand konnte nicht serialisiert werden.');}
   }
@@ -159,17 +174,21 @@ class _ConqaroState extends State<Conqaro> {
       supportedLocales:const [Locale('de'),Locale('en'),Locale('fr'),Locale('it'),Locale('tr')],
       locale:Locale(game.language=='sq'?'en':game.language),
       theme:theme(Brightness.light),darkTheme:theme(Brightness.dark),themeMode:game.dark?ThemeMode.dark:ThemeMode.light,
-      home:Builder(builder:(context)=>splash?const BrandSplash():!real.canPlay?AccountGate(game:real,changed:accountChanged):welcome?WelcomeGuide(locate:locateForDemo,start:(p)=>setState(()=>prepareGuide(p))):Scaffold(
+      home:Builder(builder:(context)=>splash?const BrandSplash():!real.canPlay&&guestDemo==null?AccountGate(game:real,changed:accountChanged,demo:startGuestDemo):welcome?WelcomeGuide(locate:locateForDemo,start:(p)=>setState(()=>prepareGuide(p))):Scaffold(
         appBar:gameHeader(context),
         body:Column(children:[
-          if(saveError!=null) MaterialBanner(content:Text(saveError!),actions:[TextButton(onPressed:changed,child:const Text('Erneut speichern'))]),
-          if(tab!=0)Container(width:double.infinity,padding:const EdgeInsets.symmetric(vertical:4),color:GameStyle.deep,child:Text(guide?'ÜBUNGSMODUS · DEIN SPIELSTAND BLEIBT ERHALTEN':'DACH · LOKALE TESTWELT',textAlign:TextAlign.center,style:const TextStyle(color:GameStyle.mint,fontSize:9,letterSpacing:.9,fontWeight:FontWeight.w700))),
+          if(guestDemo!=null)Material(color:GameStyle.deep,child:Row(children:[
+            const SizedBox(width:10),const Expanded(child:Text('DEMO · Nur Testspielstand',style:TextStyle(color:GameStyle.mint,fontSize:11,fontWeight:FontWeight.bold))),
+            TextButton(key:const ValueKey('exitGuestDemo'),onPressed:exitGuestDemo,child:const Text('Demo beenden')),
+          ])),
+          if(saveError!=null&&guestDemo==null) MaterialBanner(content:Text(saveError!),actions:[TextButton(onPressed:changed,child:const Text('Erneut speichern'))]),
+          if(tab!=0&&guestDemo==null)Container(width:double.infinity,padding:const EdgeInsets.symmetric(vertical:4),color:GameStyle.deep,child:Text(guide?'ÜBUNGSMODUS · DEIN SPIELSTAND BLEIBT ERHALTEN':'DACH · LOKALE TESTWELT',textAlign:TextAlign.center,style:const TextStyle(color:GameStyle.mint,fontSize:9,letterSpacing:.9,fontWeight:FontWeight.w700))),
           Expanded(child:LayoutBuilder(builder:(context,space){
             final pages=IndexedStack(index:tab,children:[
-            WorldPage(game:game,grid:widget.grid,changed:changed,active:tab==0,training:guide,trainingTarget:trainingOwn,trainingStep:guideStep,trainingCenter:demoCenter,showTiles:widget.showTiles,key:mapKey),
+            WorldPage(game:game,grid:widget.grid,changed:changed,active:tab==0,training:guide||guestDemo!=null,guestDemo:guestDemo!=null,trainingTarget:trainingOwn,trainingStep:guestDemo!=null?4:guideStep,trainingCenter:guestDemo!=null?const LatLng(47.437,9.138):demoCenter,showTiles:widget.showTiles,key:mapKey),
             TickerMode(enabled:tab==1,child:RankingsPage(game:game)),
             TickerMode(enabled:tab==2,child:ShopPage(game:game,changed:changed)),
-            TickerMode(enabled:tab==3,child:ProfilePage(game:game,changed:changed,guide:guide?null:(){setState(openWelcome);},logout:!guide&&real.accountRequired?(){real.signOutLocal();changed();}:null,reset:kDebugMode&&WorldPageState.debugTools&&!guide?(){real=Game()..accountRequired=widget.game.accountRequired..geographicRestriction=widget.game.geographicRestriction..tick();changed();}:null)),
+            TickerMode(enabled:tab==3,child:ProfilePage(game:game,changed:changed,guide:guide||guestDemo!=null?null:(){setState(openWelcome);},logout:!guide&&guestDemo==null&&real.accountRequired?(){real.signOutLocal();changed();}:null,reset:kDebugMode&&WorldPageState.debugTools&&!guide&&guestDemo==null?(){real=Game()..accountRequired=widget.game.accountRequired..geographicRestriction=widget.game.geographicRestriction..tick();changed();}:null)),
           ]);
             if(!guide)return pages;
             final coach=GuideCoach(step:guideStep,next:()=>advanceGuide(context),skip:()=>leaveGuide(),canSkip:!mandatoryDemo||guideStep>=4);
@@ -205,8 +224,8 @@ class _ConqaroState extends State<Conqaro> {
           Expanded(flex:6,child:stats),
           const SizedBox(width:8),
         ],
-        if(!guide)IconButton(key:const ValueKey('heroCards'),tooltip:'Heldenkarten',visualDensity:VisualDensity.compact,padding:EdgeInsets.zero,constraints:const BoxConstraints.tightFor(width:40,height:44),onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>HeroCardsPage(game:real,changed:changed))),icon:const Icon(Icons.style,color:GameStyle.gold,size:21)),
-        if(!guide)IconButton(key:const ValueKey('replayTutorial'),tooltip:'Einführung starten',visualDensity:VisualDensity.compact,padding:EdgeInsets.zero,constraints:const BoxConstraints.tightFor(width:40,height:44),onPressed:()=>setState(openWelcome),icon:const Icon(Icons.school_outlined,color:GameStyle.mint,size:21)),
+        if(!guide)IconButton(key:const ValueKey('heroCards'),tooltip:'Heldenkarten',visualDensity:VisualDensity.compact,padding:EdgeInsets.zero,constraints:const BoxConstraints.tightFor(width:40,height:44),onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>HeroCardsPage(game:game,changed:changed))),icon:const Icon(Icons.style,color:GameStyle.gold,size:21)),
+        if(!guide&&guestDemo==null)IconButton(key:const ValueKey('replayTutorial'),tooltip:'Einführung starten',visualDensity:VisualDensity.compact,padding:EdgeInsets.zero,constraints:const BoxConstraints.tightFor(width:40,height:44),onPressed:()=>setState(openWelcome),icon:const Icon(Icons.school_outlined,color:GameStyle.mint,size:21)),
         Expanded(flex:wide?4:3,child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerRight,child:Row(mainAxisSize:MainAxisSize.min,children:[
           WalletPill(amount:game.gold,gold:true,onTap:()=>openGoldStore(context,game,changed)),
           const SizedBox(width:5),

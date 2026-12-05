@@ -15,3 +15,9 @@ Artwork: import either all 8 original hero_<class>.webp files or a complete 32-i
 ## v0.8.10 — Android build compatibility
 
 Replaced file_picker 8.x (compileSdk 34 conflicts with flutter_plugin_android_lifecycle requiring API 36) with Flutter's endorsed file_selector 1.1.0. ZIP selection uses native platform filters, cancellation remains safe, and file length is checked before reading. Existing 8/32-card ZIP validation and save format are unchanged. CI pins the previously tested Flutter SDK 3.50.1. No change to application ID, minSdk, game economy, or combat rules.
+
+## v0.8.11 — Bundled heroes and guest demo
+
+Eight approved generated full-body transparent WebP sprites are committed in assets/game. All 32 variants resolve by classId; premium tiers retain differentiated frames and glow. No ZIP import UI or network download is required. Sprites appear in the collection, catalogue, selection, opposing formation and close-up owned-map garrisons (up to three visible). They are static 2D illustrations, not rigged 3D models. Legacy portrait data is preserved but no longer used by HeroArt.
+
+AccountGate has a Demo button before the account form. Demo creates a separate in-memory Game with 100000 gold, 1000 diamonds, all 32 card types and a sample owned plot plus bots. Demo uses simulated location rules only for its isolated state, no registration or GPS permission, and the normal account never receives demo progress. Exit returns to the account form. Regular game safety rules and tutorial remain unchanged.

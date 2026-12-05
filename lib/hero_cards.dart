@@ -1,10 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:file_selector/file_selector.dart';
 import 'game.dart';
 import 'heroes.dart';
-import 'hero_artwork.dart';
 
 const cardGold=Color(0xffd7b66f);
 const cardGreen=Color(0xff102c26);
@@ -17,11 +14,14 @@ class HeroArt extends StatelessWidget{
   const HeroArt({super.key,required this.game,required this.kind});
   @override Widget build(BuildContext context){
     Widget fallback()=>Container(color:cardGreen,alignment:Alignment.center,child:Icon(classIcon(kind.classId),size:52,color:heroTierColor(kind)));
-    final encoded=game.heroes.portraits[kind.id];
-    if(encoded!=null){
-      try{return Image.memory(base64Decode(encoded),fit:BoxFit.contain,errorBuilder:(_,__,___)=>fallback());}catch(_){}
-    }
-    return Image.asset('assets/game/hero_${kind.id}.webp',fit:BoxFit.contain,errorBuilder:(_,__,___)=>fallback());
+    final image=Image.asset('assets/game/hero_${kind.classId}.webp',
+      fit:BoxFit.contain,alignment:Alignment.bottomCenter,
+      errorBuilder:(_,__,___)=>fallback());
+    if(kind.tier==0)return image;
+    return DecoratedBox(decoration:BoxDecoration(
+      gradient:RadialGradient(center:const Alignment(0,.35),radius:.72,
+        colors:[heroTierColor(kind).withValues(alpha:.23),Colors.transparent])),
+      child:image);
   }
 }
 class HeroCard extends StatelessWidget{
@@ -56,31 +56,11 @@ class HeroCardsPage extends StatefulWidget{
 class _HeroCardsPageState extends State<HeroCardsPage>{
   Game get g=>widget.game;
   Timer? timer;
-  bool importing=false;
   int? tierFilter;
   bool catalog=false;
   @override void initState(){super.initState();timer=Timer.periodic(const Duration(seconds:15),(_){if(mounted)setState((){});});}
   @override void dispose(){timer?.cancel();super.dispose();}
   void update(){widget.changed();if(mounted)setState((){});}
-  Future<void> importPack()async{
-    if(importing)return;setState(()=>importing=true);
-    try{
-      final choice=await openFile(acceptedTypeGroups:const [
-        XTypeGroup(label:'Heldenkarten ZIP',extensions:['zip'],
-          uniformTypeIdentifiers:['public.zip-archive']),
-      ]);
-      if(choice==null||!mounted)return;
-      final length=await choice.length();
-      if(!mounted)return;
-      if(length<=0||length>maxHeroPackBytes)throw const FormatException('ZIP zu gross oder leer');
-      final bytes=await choice.readAsBytes();
-      if(!mounted)return;
-      final pack=decodeHeroPack(bytes);
-      g.heroes.portraits.addAll(pack);update();
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('${pack.length} Originalkarten importiert.')));
-    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Import fehlgeschlagen: $e')));}
-    finally{if(mounted)setState(()=>importing=false);}
-  }
   Future<void> detail(HeroUnit u)async{
     await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:Text(u.kind.title),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       SizedBox(height:270,width:300,child:HeroArt(game:g,kind:u.kind)),
@@ -110,9 +90,8 @@ class _HeroCardsPageState extends State<HeroCardsPage>{
       Wrap(spacing:8,runSpacing:6,children:[
         FilledButton.icon(onPressed:recruit,icon:const Icon(Icons.add),label:const Text('Rekrutieren')),
         OutlinedButton.icon(onPressed:()=>showCardSelection(context,g,practice:true),icon:const Icon(Icons.play_arrow),label:const Text('Übungskampf')),
-        OutlinedButton.icon(onPressed:importing?null:importPack,icon:const Icon(Icons.file_download_outlined),label:Text(g.heroes.portraits.length==32?'Originalkarten erneut importieren':'8 oder 32 Karten als ZIP importieren')),
       ]),
-      if(g.heroes.portraits.length<32)const Text('Fehlende Originalbilder werden durch passende Klassensymbole ersetzt.'),
+      const Text('8 fest integrierte Spielfiguren · 32 Karten · offline verfügbar'),
       if(catalog)for(final k in kinds)Card(child:ListTile(
         leading:SizedBox(width:48,child:HeroArt(game:g,kind:k)),
         title:Text(k.title),subtitle:Text('ATK ${k.attack} / DEF ${k.defense} · ${owned.contains(k.id)?'Gesammelt':'Noch nicht gesammelt'}'),
@@ -157,7 +136,10 @@ Future<Set<int>?> showCardSelection(BuildContext context,Game g,{String? cell,bo
         if(eligible.isEmpty)const Text('Keine freien Karten. Löse Garnisonen auf oder rekrutiere weitere Helden.'),
         cardGrid(eligible,g,selected,(u)=>update((){if(!selected.remove(u.id)&&selected.length<maxSlots)selected.add(u.id);})),
         const SizedBox(height:12),
-        Text('Gegner: ${opponent.map((u)=>u.kind.title).join(', ')}'),
+        Text('Gegnerische Formation',style:Theme.of(c).textTheme.titleMedium),
+        Wrap(spacing:6,runSpacing:8,children:[
+          for(final u in opponent)Tooltip(message:u.kind.title,child:SizedBox(width:58,height:82,child:HeroArt(game:g,kind:u.kind))),
+        ]),
       ])),
       Padding(padding:const EdgeInsets.all(12),child:SizedBox(width:double.infinity,child:FilledButton(
         onPressed:(defending||selected.isNotEmpty)&&(practice||defending||(g.gold>=fee&&g.diamonds>=diamonds))?() async{
