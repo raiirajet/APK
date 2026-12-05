@@ -144,6 +144,7 @@ class Game {
   String playerId=DateTime.now().microsecondsSinceEpoch.toRadixString(36);
   int joined=DateTime.now().millisecondsSinceEpoch;
   HeroRoster heroes=HeroRoster();
+  BattleReplay? lastHeroReplay;
   void syncHeroCards(){
     final counts=<String,int>{};
     for(final u in heroes.units){
@@ -261,6 +262,9 @@ class Game {
     final low=min(result.attack,result.defense),high=max(result.attack,result.defense);
     final myArmy=attacker=='me'?a:d;
     final injured=heroes.injure(myArmy,won:won,ratio:low==0?double.infinity:high/low,now:now);
+    // Copy actual participants and injuries before ownership or stationing changes.
+    final replayAttackers=a.map((u)=>BattleFigure.fromUnit(u,wounded:attacker=='me'&&!u.ready(now))).toList();
+    final replayDefenders=d.map((u)=>BattleFigure.fromUnit(u,wounded:attacker!='me'&&!u.ready(now))).toList();
     if(attacker=='me'){event('duel',2);if(remote)mission('remote');}
     _finish(duel,const Scores(0,0,0),at:now,heroSuccess:result.attackerWins);
     var reward=0;
@@ -273,7 +277,11 @@ class Game {
       },allowTransfers:true);
     }
     final outcome=attacker=='me'?(won?'Gebiet gewonnen, Gebäude L${cell(id).level}':'Kein Gebiet gewonnen'):(won?'Gebiet gehalten':'Gebiet verloren');
-    heroes.report('${won?'Sieg':'Niederlage'} · ATK ${result.attack.toStringAsFixed(2)} / DEF ${result.defense.toStringAsFixed(2)} · $outcome · Kosten $cost Gold / $premium Diamanten · Prämie +$reward Gold · ${won?'+25 XP':'Keine Sieg-XP'} · Verwundete $injured/${myArmy.length}');
+    final report='${won?'Sieg':'Niederlage'} · ATK ${result.attack.toStringAsFixed(2)} / DEF ${result.defense.toStringAsFixed(2)} · $outcome · Kosten $cost Gold / $premium Diamanten · Prämie +$reward Gold · ${won?'+25 XP':'Keine Sieg-XP'} · Verwundete $injured/${myArmy.length}';
+    heroes.report(report);
+    lastHeroReplay=BattleReplay(attackers:replayAttackers,defenders:replayDefenders,
+      result:result,playerAttacks:attacker=='me',opponent:attacker=='me'?defender:attacker,
+      outcome:outcome,report:report,cost:cost,diamonds:premium,reward:reward,xp:won?25:0);
     return result;
   }
   Scores? defenseProfile;

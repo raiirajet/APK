@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'game.dart';
 import 'heroes.dart';
+import 'battle_scene.dart';
 
 const cardGold=Color(0xffd7b66f);
 const cardGreen=Color(0xff102c26);
@@ -107,6 +108,7 @@ class _HeroCardsPageState extends State<HeroCardsPage>{
       if(!catalog)cardGrid(visible,g,{},detail),
       const SizedBox(height:20),Text('Kampfberichte',style:Theme.of(context).textTheme.titleLarge),
       if(g.heroes.reports.isEmpty)const Text('Noch keine Kämpfe.'),
+      if(g.lastHeroReplay!=null)OutlinedButton.icon(onPressed:()=>showBattleReplay(context,g.lastHeroReplay!),icon:const Icon(Icons.play_circle_outline),label:const Text('Letzten Kampf erneut ansehen')),
       for(final r in g.heroes.reports)Card(child:ListTile(title:Text(r.replaceAll(' · ','\n')))),
     ]));
   }
@@ -459,7 +461,7 @@ Future<Set<int>?> showCardSelection(BuildContext context,Game g,{String? cell,bo
       ])),
       Padding(padding:const EdgeInsets.all(12),child:SizedBox(width:double.infinity,child:FilledButton(
         onPressed:(defending||selected.isNotEmpty)&&(practice||defending||(g.gold>=fee&&g.diamonds>=diamonds))?() async{
-          if(practice){await showDialog<void>(context:c,builder:(d)=>AlertDialog(title:Text(battle.attackerWins?'Übung gewonnen!':'Übung verloren'),content:Text('ATK ${heroNumber(battle.attack)} gegen DEF ${heroNumber(battle.defense)}. Gleichstand gewinnt die Verteidigung. Kein echter Gebietswechsel.'),actions:[TextButton(onPressed:()=>Navigator.pop(d),child:const Text('Weiter'))]));return;}
+          if(practice){await showBattleReplay(c,BattleReplay.training(chosen,opponent,battle));return;}
           Navigator.pop(c,Set<int>.from(selected));
         }:null,child:Text(practice?'Übung starten':defending?'Garnison speichern':'Angriff bestätigen · $fee G')))),
     ])));

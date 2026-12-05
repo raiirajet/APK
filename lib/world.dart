@@ -18,6 +18,7 @@ import 'game.dart';
 import 'hero_cards.dart';
 import 'military_map.dart';
 import 'enemy_overview.dart';
+import 'battle_scene.dart';
 import 'heroes.dart';
 import 'grid.dart';
 import 'strings.dart';
@@ -310,7 +311,7 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
     widget.changed();
     if(result==null){message('Angriff nicht mehr verfügbar.');return;}
     if(result.attackerWins)feedback();
-    if(mounted)await showCardReport(context,game,result.attackerWins);
+    if(mounted){final replay=game.lastHeroReplay;if(replay!=null){await showBattleReplay(context,replay);}else{await showCardReport(context,game,result.attackerWins);}}
   });
   Future<void> chooseGarrison(String id)=>runAction(() async {
     if(!checkArea(id))return;
@@ -324,7 +325,7 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
     if(ok!=true||!mounted||!checkArea(id)||!checkMotion())return;
     final result=game.fightCards(id,{},remote:true,verified:false,confirmed:true,attacker:'Atlas');widget.changed();
     if(result==null){message('Gebiet geschützt oder Kampf nicht verfügbar.');return;}
-    if(mounted)await showCardReport(context,game,!result.attackerWins);
+    if(mounted){final replay=game.lastHeroReplay;if(replay!=null){await showBattleReplay(context,replay);}else{await showCardReport(context,game,!result.attackerWins);}}
   });
   Future<void> chooseAttack(String id,bool remote)=>runAction(()=>_chooseAttack(id,remote));
   Future<void> _chooseAttack(String id,bool remote) async {

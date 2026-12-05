@@ -59,6 +59,33 @@ class HeroBattle {
   const HeroBattle(this.attack,this.defense);
   bool get attackerWins=>attack>defense;
 }
+/// Detached playback data; never references mutable HeroUnit instances.
+class BattleFigure {
+  final int id,level;
+  final String kindId;
+  final bool wounded;
+  const BattleFigure(this.id,this.kindId,this.level,{this.wounded=false});
+  HeroKind get kind=>heroKind(kindId)!;
+  factory BattleFigure.fromUnit(HeroUnit u,{bool wounded=false})=>
+    BattleFigure(u.id,u.kindId,u.level,wounded:wounded);
+}
+class BattleReplay {
+  final List<BattleFigure> attackers,defenders;
+  final HeroBattle result;
+  final bool playerAttacks,practice;
+  final String opponent,outcome,report;
+  final int cost,diamonds,reward,xp;
+  BattleReplay({required Iterable<BattleFigure> attackers,required Iterable<BattleFigure> defenders,
+    required this.result,required this.playerAttacks,required this.opponent,required this.outcome,
+    required this.report,this.cost=0,this.diamonds=0,this.reward=0,this.xp=0,this.practice=false})
+    :attackers=List.unmodifiable(attackers),defenders=List.unmodifiable(defenders);
+  bool get won=>playerAttacks?result.attackerWins:!result.attackerWins;
+  int get wounded=>(playerAttacks?attackers:defenders).where((u)=>u.wounded).length;
+  factory BattleReplay.training(List<HeroUnit> attackers,List<HeroUnit> defenders,HeroBattle result)=>
+    BattleReplay(attackers:attackers.map((u)=>BattleFigure.fromUnit(u)),
+      defenders:defenders.map((u)=>BattleFigure.fromUnit(u)),result:result,playerAttacks:true,
+      opponent:'Atlas',outcome:'Übung beendet · kein Gebietswechsel',report:'Kostenloser Übungskampf. Keine Änderungen am Spielstand.',practice:true);
+}
 int heroCapacity(int buildingLevel)=>[3,5,8,12,16,20][buildingLevel.clamp(1,6).toInt()-1];
 const heroAttackSlots=6;
 const heroAttackAssignment='attack';
