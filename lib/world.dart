@@ -312,6 +312,7 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
       final type=await showDialog<CampaignAttack>(context:context,builder:(c)=>SimpleDialog(title:const Text('Angriffsart wählen'),children:[
         SimpleDialogOption(onPressed:()=>Navigator.pop(c,CampaignAttack.siege),child:const Text('Belagerung · 24 Stunden\nGrundstück erobern')),
         SimpleDialogOption(onPressed:()=>Navigator.pop(c,CampaignAttack.raid),child:const Text('Überfall · 12 Stunden\n10 % Goldbeute, maximal 100 Gold')),
+        SimpleDialogOption(onPressed:()=>Navigator.pop(c,CampaignAttack.sabotage),child:const Text('Sabotage · 12 Stunden\nPassives Einkommen für 12 Stunden halbieren')),
       ]));
       if(type==null||!mounted||!checkArea(id)||!checkMotion())return;
       if(game.cell(id).owner!=owner||game.cell(id).level!=level||remote&&game.remoteDiamondCost!=premium){message('Konditionen geändert.');return;}

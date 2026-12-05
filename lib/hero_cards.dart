@@ -736,6 +736,14 @@ class _CampaignRecruitmentState extends State<CampaignRecruitment>{
   const Divider(),Text('In Ausbildung',style:Theme.of(context).textTheme.titleLarge),
   if(g.recruits.isEmpty)const Text('Keine laufenden Ausbildungen.'),
   for(final r in g.recruits)ListTile(title:Text(heroKind(r.kind)!.title),subtitle:Text('Noch ${heroRecoveryLabel(r.readyAt-g.now)}')),
+  const Divider(),Text('Heldenmarkt · Tagesangebote',style:Theme.of(context).textTheme.titleLarge),
+  const Text('10 % günstiger, ein Angebot pro UTC-Tag. Ausbildung und Kasernenanforderungen bleiben bestehen.'),
+  for(final k in g.dailyHeroMarket)Card(child:ListTile(title:Text(k.title),
+    subtitle:Text('${recruitMinutes(k)} Min. · Kaserne L${requiredBarracks(k)}'),
+    trailing:FilledButton(onPressed:g.canBuyMarket(k.id)?()async{
+      final yes=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text('${k.title} rekrutieren?'),content:Text('${g.marketPrice(k)} Gold'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Abbrechen')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Bestätigen'))]));
+      if(yes==true&&mounted&&g.buyMarket(k.id))change();
+    }:null,child:Text('${g.marketPrice(k)} G')))),
   const Divider(),Text('Kämpfer ausbilden',style:Theme.of(context).textTheme.titleLarge),
   for(final k in allHeroKinds)Card(child:ListTile(
     leading:SizedBox(width:42,height:56,child:HeroArt(game:g,kind:k)),title:Text(k.title),
@@ -782,6 +790,15 @@ class _CampaignHQState extends State<CampaignHQ>{
     OutlinedButton(onPressed:()=>showHospital(context,g,change),child:const Text('Lazarett')),
   ]),
   const Text('Lokale Testwelt: Fristen werden beim Öffnen der App nachgeholt. Kein echter Online-Angriff.'),
+  if(g.campaignDemo)Card(child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const Text('DEMO · Zeit vorspulen'),Wrap(spacing:8,children:[
+      for(final min in [15,60,720,1440])OutlinedButton(onPressed:(){if(g.demoAdvance(min))change();},child:Text(min<60?'+$min Min.':'+${min~/60} Std.')),
+    ]),
+  ]))),
+  const Divider(),Text('Meilensteintruhen',style:Theme.of(context).textTheme.titleLarge),
+  for(final reward in const [('firstPlot','Erstes Grundstück','100 Gold'),('threePlots','Drei Grundstücke','1 Schildwächter'),('firstVictory','Erster Sieg','150 Gold')])
+    ListTile(leading:const Icon(Icons.card_giftcard),title:Text(reward.$2),subtitle:Text(reward.$3),
+      trailing:FilledButton(onPressed:g.campaignRewardAvailable(reward.$1)?(){if(g.claimCampaignReward(reward.$1))change();}:null,child:Text(g.campaignRewards.contains(reward.$1)?'Erhalten':'Abholen'))),
   const Divider(),Text('Eingehende Angriffe',style:Theme.of(context).textTheme.titleLarge),
   if(g.incomingSieges.isEmpty)const Text('Keine eingehenden Angriffe.'),
   for(final s in g.incomingSieges)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[

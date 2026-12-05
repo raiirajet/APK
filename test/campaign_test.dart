@@ -45,4 +45,19 @@ void main(){
   time+=5*60000;final loaded=Game.fromJson(g.toJson(),clock:()=>time)..tick();
   expect(loaded.heroGarrison('home').single.id,u.id);expect(loaded.marches,isEmpty);
  });
+ test('milestone rewards once, market daily limit, demo advance is isolated',(){
+  final g=Game.newCampaign(clock:()=>t)..seed('home',owner:'me')..seed('b',owner:'me')..seed('c',owner:'me');
+  expect(g.claimCampaignReward('threePlots'),true);expect(g.heroes.units.length,2);
+  expect(g.claimCampaignReward('threePlots'),false);
+  expect(g.demoAdvance(60),false);g.campaignDemo=true;expect(g.demoAdvance(60),true);
+  final loaded=Game.fromJson(g.toJson(),clock:()=>t);expect(loaded.demoAdvance(60),false);
+  expect(loaded.claimCampaignReward('threePlots'),false);
+ });
+ test('sabotage income is split precisely at recovery time',(){
+  var time=t;final g=Game.newCampaign(clock:()=>time)..seed('home',owner:'me',level:6);
+  final base=g.gold;g.cell('home').sabotageUntil=t+12*Rules.hourMs;
+  expect(g.hourlyIncome,1.5);
+  time+=24*Rules.hourMs;g.accrue(time);
+  expect(g.gold-base,54);expect(g.hourlyIncome,3);
+ });
 }

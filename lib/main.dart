@@ -72,7 +72,7 @@ class _ConqaroState extends State<Conqaro> {
   Game get game=>guide?training!:(guestDemo??real);
   void startGuestDemo(){
     final demo=Game()..tick()..completeTutorial();
-    demo.gold=100000;demo.diamonds=1000;demo.nickname='Demo';demo.strategic=true;demo.travelTime=real.travelTime;
+    demo.gold=100000;demo.diamonds=1000;demo.nickname='Demo';demo.strategic=true;demo.campaignDemo=true;demo.travelTime=real.travelTime;
     demo.dark=real.dark;demo.sound=real.sound;demo.vibration=real.vibration;
     for(final k in allHeroKinds.where((k)=>k.tier>0)){demo.heroes.add(k.id);}
     const center=LatLng(47.437,9.138);

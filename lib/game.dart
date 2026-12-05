@@ -148,6 +148,9 @@ class Game {
   int joined=DateTime.now().millisecondsSinceEpoch;
   HeroRoster heroes=HeroRoster();
   bool strategic=false,starterPlotClaimed=false;
+  bool campaignDemo=false;
+  final campaignRewards=<String>{};
+  String marketDay='';
   final recruits=<RecruitOrder>[];
   final sieges=<SiegeOrder>[];
   final marches=<MarchOrder>[];
@@ -159,6 +162,38 @@ class Game {
     final g=Game(clock:clock)..strategic=true;
     g.heroes=HeroRoster(starter:false)..add('sword');
     g.diamonds=0;g.tick();g.record(500-g.gold,'starter','Startgold');return g;
+  }
+  bool demoAdvance(int minutes){
+    if(!campaignDemo||minutes<=0||minutes>1440)return false;
+    offset+=minutes*60000;tick();return true;
+  }
+  bool campaignRewardAvailable(String id)=>strategic&&canPlay&&!campaignRewards.contains(id)&&(switch(id){
+    'firstPlot'=>own>=1,'threePlots'=>own>=3,'firstVictory'=>wins>=1,_=>false,
+  });
+  bool claimCampaignReward(String id){
+    tick();if(!campaignRewardAvailable(id))return false;
+    if(id=='threePlots'&&heroes.units.length+recruits.length>=200)return false;
+    campaignRewards.add(id);
+    if(id=='threePlots'){heroes.add('guard');notice('Meilensteintruhe: Schildwächter erhalten.');}
+    else{record(id=='firstPlot'?100:150,'campaignReward',id);}
+    return true;
+  }
+  List<HeroKind> get dailyHeroMarket{
+    final date=DateTime.fromMillisecondsSinceEpoch(now,isUtc:true);
+    final rotation=date.difference(DateTime.utc(2026,1,1)).inDays;
+    return List.generate(3,(i)=>heroKinds[(rotation+i*3)%heroKinds.length]);
+  }
+  String get currentMarketDay=>DateTime.fromMillisecondsSinceEpoch(now,isUtc:true).toIso8601String().substring(0,10);
+  int marketPrice(HeroKind kind)=>recruitPrice(kind)*9~/10;
+  bool canBuyMarket(String id){
+    final kind=heroKind(id);
+    return strategic&&canPlay&&kind!=null&&dailyHeroMarket.any((k)=>k.id==id)&&marketDay!=currentMarketDay&&
+      bestBarracks>=requiredBarracks(kind)&&gold>=marketPrice(kind)&&heroes.units.length+recruits.length<200&&recruits.length<max(1,bestBarracks);
+  }
+  bool buyMarket(String id){
+    tick();if(!canBuyMarket(id))return false;
+    final k=heroKind(id)!;record(-marketPrice(k),'heroMarket',k.name);marketDay=currentMarketDay;
+    recruits.add(RecruitOrder(nextCampaignId++,id,now+recruitMinutes(k)*60000));return true;
   }
   bool heroCommitted(int id)=>sieges.any((s)=>s.attacker=='me'&&s.units.contains(id))||marches.any((m)=>m.units.contains(id));
   String heroStatus(HeroUnit u)=>!u.ready(now)?'Lazarett':marches.any((m)=>m.units.contains(u.id))?'Unterwegs':heroCommitted(u.id)?'Im Angriff':u.assignment==null?'Frei':u.role.label;
@@ -183,7 +218,7 @@ class Game {
   }
   bool startSiege(String target,ArmyAttackPlan plan,{required bool remote,required bool verified,CampaignAttack type=CampaignAttack.siege}){
     tick();
-    if(type==CampaignAttack.sabotage||!strategic||!validArmyPlan(plan)||outgoingSieges.length>=3||!canDuel(target,'me',remote:remote,verified:verified))return false;
+    if(!strategic||!validArmyPlan(plan)||outgoingSieges.length>=3||!canDuel(target,'me',remote:remote,verified:verified))return false;
     final t=cell(target),price=remote?Rules.remoteCosts[t.level-1]:Rules.localCost,premium=remote?remoteDiamondCost:0;
     if(gold<price||diamonds<premium||remote&&!remoteAllowed)return false;
     record(-price,'siegeEscrow',target);recordDiamonds(-premium,'siegeEscrow',target);
@@ -217,6 +252,7 @@ class Game {
         final due=<({int at,int priority,int id,void Function() run})>[
           for(final r in recruits)if(r.readyAt<=time)(at:r.readyAt,priority:0,id:r.id,run:(){recruits.remove(r);if(heroes.units.length<200){heroes.add(r.kind);notice('${heroKind(r.kind)!.title} ausgebildet.');}}),
           for(final s in sieges)if(s.deadline<=time)(at:s.deadline,priority:1,id:s.id,run:()=>_resolveSiege(s)),
+          for(final d in duels)if(d.deadline<=time)(at:d.deadline,priority:1,id:-1,run:()=>_finish(d,d.baseline??const Scores(450,3,200),at:d.deadline)),
           for(final m in marches)if(m.arrival<=time)(at:m.arrival,priority:2,id:m.id,run:()=>_arriveMarch(m)),
         ]..sort((a,b){final x=a.at.compareTo(b.at);if(x!=0)return x;final y=a.priority.compareTo(b.priority);return y!=0?y:a.id.compareTo(b.id);});
         if(due.isEmpty)break;
@@ -467,7 +503,8 @@ class Game {
   int get now=>clock()+offset;
   int get own=>territories.values.where((t)=>t.owner=='me').length;
   int get portfolio=>territories.values.where((t)=>t.owner=='me').fold(0,(s,t)=>s+t.value);
-  int get ratePerDayCents=>min(Rules.passiveCap*100,territories.entries.where((e)=>e.value.owner=='me'&&!plotBlocked(e.key)).fold<int>(0,(s,e)=>s+Rules.incomeCents[e.value.level-1]*24));
+  int _rateAt(int at)=>min(Rules.passiveCap*100,territories.entries.where((e)=>e.value.owner=='me'&&!plotBlocked(e.key)).fold<int>(0,(s,e)=>s+Rules.incomeCents[e.value.level-1]*24*(e.value.sabotageUntil>at?1:2)~/2));
+  int get ratePerDayCents=>_rateAt(now);
   double get ratePerDay=>ratePerDayCents/100;
   double get hourlyIncome=>ratePerDayCents/2400;
   double get passive=>ratePerDay;
@@ -499,10 +536,11 @@ class Game {
   void accrue(int until){
     if(lastAccrual==0){lastAccrual=until;return;}
     if(until<=lastAccrual)return;
-    final rate=ratePerDayCents;if(rate==0){lastAccrual=until;return;}
     while(lastAccrual<until){
+      final rate=_rateAt(lastAccrual);
       final midnight=(lastAccrual~/Rules.dayMs+1)*Rules.dayMs;
-      final end=min(until,midnight);
+      var end=min(until,midnight);
+      for(final t in territories.values){if(t.owner=='me'&&t.sabotageUntil>lastAccrual&&t.sabotageUntil<end)end=t.sabotageUntil;}
       final numerator=(end-lastAccrual)*rate+remainder;
       final amount=numerator~/(Rules.dayMs*100);remainder=numerator%(Rules.dayMs*100);
       lastAccrual=end;record(amount,'passive','Grundstücksertrag',at:end==midnight?end-1:end);
@@ -604,7 +642,7 @@ class Game {
     duels.remove(d);syncHeroCards();
   }
   void seed(String id,{String owner='Atlas',int level=1}){if(!plotBlocked(id)&&cell(id).owner.isEmpty){territories[id]=Territory(owner:owner,level:level.clamp(1,6).toInt(),landValue:plotZones.containsKey(id)?plotPrice(id):Rules.baseValue,zone:plotZone(id));}}
-  Map<String,dynamic> toJson()=>{'schema':6,'strategic':strategic,'starterPlotClaimed':starterPlotClaimed,'nextCampaignId':nextCampaignId,'recruits':recruits.map((r)=>r.toJson()).toList(),'sieges':sieges.map((s)=>s.toJson()).toList(),'marches':marches.map((m)=>m.toJson()).toList(),'heroes':heroes.toJson(),'accountRequired':accountRequired,'accountVerified':accountVerified,'signedIn':signedIn,'accountEmail':accountEmail,'accountSalt':accountSalt,'accountDigest':accountDigest,'tutorialRevision':tutorialRevision,'sound':sound,'vibration':vibration,'activity':activity.map((a)=>a.toJson()).toList(),'friends':friends.toList(),'weeklyClaimed':weeklyClaimed.toList(),'blockedPlots':blockedPlots.toList(),'plotZones':Map.fromEntries(plotZones.entries.where((e)=>territories.containsKey(e.key))),'gold':gold,'diamonds':diamonds,'xp':xp,'wins':wins,'losses':losses,'offset':offset,'day':day,'nickname':nickname,'country':country,'frame':frame,'territorySkin':territorySkin,'avatarPhoto':avatarPhoto,'tutorialSeen':tutorialSeen,'demoSeeded':demoSeeded,'playerId':playerId,'joined':joined,'remoteCount':remoteCount,'freePlotCount':freePlotCount,'dark':dark,'language':language,'lastAccrual':lastAccrual,'remainder':remainder,'rentTotal':rentTotal,'defenseProfile':defenseProfile?.toJson(),'territories':territories.map((k,v)=>MapEntry(k,v.toJson())),'duels':duels.map((v)=>v.toJson()).toList(),'offers':offers.map((v)=>v.toJson()).toList(),'history':history.map((v)=>v.toJson()).toList(),'notices':notices,'bots':bots,'cooldown':cooldown,'rentCooldown':rentCooldown,'inventory':inventory.toList(),'ownedSkins':ownedSkins.toList(),'visited':visited.toList(),'missions':missions.toList(),'achievements':achievements.toList(),'ownedExtras':ownedExtras.toList(),'equippedExtras':equippedExtras};
+  Map<String,dynamic> toJson()=>{'schema':6,'strategic':strategic,'campaignRewards':campaignRewards.toList(),'marketDay':marketDay,'starterPlotClaimed':starterPlotClaimed,'nextCampaignId':nextCampaignId,'recruits':recruits.map((r)=>r.toJson()).toList(),'sieges':sieges.map((s)=>s.toJson()).toList(),'marches':marches.map((m)=>m.toJson()).toList(),'heroes':heroes.toJson(),'accountRequired':accountRequired,'accountVerified':accountVerified,'signedIn':signedIn,'accountEmail':accountEmail,'accountSalt':accountSalt,'accountDigest':accountDigest,'tutorialRevision':tutorialRevision,'sound':sound,'vibration':vibration,'activity':activity.map((a)=>a.toJson()).toList(),'friends':friends.toList(),'weeklyClaimed':weeklyClaimed.toList(),'blockedPlots':blockedPlots.toList(),'plotZones':Map.fromEntries(plotZones.entries.where((e)=>territories.containsKey(e.key))),'gold':gold,'diamonds':diamonds,'xp':xp,'wins':wins,'losses':losses,'offset':offset,'day':day,'nickname':nickname,'country':country,'frame':frame,'territorySkin':territorySkin,'avatarPhoto':avatarPhoto,'tutorialSeen':tutorialSeen,'demoSeeded':demoSeeded,'playerId':playerId,'joined':joined,'remoteCount':remoteCount,'freePlotCount':freePlotCount,'dark':dark,'language':language,'lastAccrual':lastAccrual,'remainder':remainder,'rentTotal':rentTotal,'defenseProfile':defenseProfile?.toJson(),'territories':territories.map((k,v)=>MapEntry(k,v.toJson())),'duels':duels.map((v)=>v.toJson()).toList(),'offers':offers.map((v)=>v.toJson()).toList(),'history':history.map((v)=>v.toJson()).toList(),'notices':notices,'bots':bots,'cooldown':cooldown,'rentCooldown':rentCooldown,'inventory':inventory.toList(),'ownedSkins':ownedSkins.toList(),'visited':visited.toList(),'missions':missions.toList(),'achievements':achievements.toList(),'ownedExtras':ownedExtras.toList(),'equippedExtras':equippedExtras};
   factory Game.fromJson(Map<String,dynamic> j,{int Function()? clock}){
     final g=Game(clock:clock);
     g.gold=j['gold']??0;g.diamonds=j['diamonds']??500;g.xp=j['xp']??0;g.wins=j['wins']??0;g.losses=j['losses']??0;g.offset=j['offset']??0;g.day=j['day']??'';g.nickname=j['nickname']??'Explorer';g.country=j['country']??'CH';g.frame=j['frame']??'Silver';g.playerId=j['playerId']??g.playerId;g.joined=j['joined']??g.joined;g.dark=j['dark']==true;g.language=j['language']??'de';g.remoteCount=j['remoteCount']??(j['remoteUsed']==true?1:0);g.freePlotCount=j['freePlotCount']??0;g.avatarPhoto=j['avatarPhoto']??'';g.tutorialSeen=(j['schema']==5||j['schema']==6)&&j['tutorialSeen']==true;g.demoSeeded=j['demoSeeded']==true;g.lastAccrual=j['lastAccrual']??g.now;g.remainder=(j['remainder'] as int? ??0)*(j['schema']==6?1:100);g.rentTotal=j['rentTotal']??0;
@@ -620,6 +658,7 @@ class Game {
     g.visited.addAll(List<String>.from(j['visited']??[]).map(g.privateToken));g.missions.addAll(List<String>.from(j['missions']??[]));g.achievements.addAll(List<String>.from(j['achievements']??[]));g.ownedExtras.addAll(List<String>.from(j['ownedExtras']??[]));
     for(final e in Map<String,String>.from(j['equippedExtras']??{}).entries)g.equipExtra(e.key,e.value);
     g.plotZones.removeWhere((key,_)=>!g.territories.containsKey(key));g.prunePresence();g.notices.removeWhere((n)=>n.contains('hat dein Grundstück besucht')||n.contains('Miete bezahlt.')&&n.startsWith('Grundstück von'));
+    g.campaignRewards.addAll(List<String>.from(j['campaignRewards']??[]));g.marketDay=j['marketDay'] is String?j['marketDay']:'';
     g.strategic=j['strategic']==true;g.starterPlotClaimed=j['starterPlotClaimed']==true||g.own>0;
     g.nextCampaignId=max(1,j['nextCampaignId'] as int? ??1);
     for(final raw in j['recruits']??[]){final r=RecruitOrder.parse(raw);if(r!=null)g.recruits.add(r);}

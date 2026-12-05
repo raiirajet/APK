@@ -58,3 +58,6 @@ Compact searchable source/target selectors replace expanding plot-chip lists. Ow
 
 ## RC29 – Local strategic campaign foundation
 New real saves: one sword, 500 gold, zero diamonds. Existing rosters retained; first verified claim 72h protection. Barracks and saved recruit queue, exclusive deployments, 24h siege / 12h raid, defense preparation, travel timers, profile inventory and HQ. Offline deadlines resolved on reopen. Sabotage, market/chests, challenge mode, server migration, full balancing and device QA remain open. Existing tutorial and isolated demo retained.
+
+### RC29 follow-up
+Daily hero market (10% discount, one offer/day), one-time milestone rewards, demo-only time advance, and sabotage (12h notice, 12h half passive income) added. Actual challenge remains free practice, not live player-vs-player. The server still uses the separate immediate remote staging model and must be migrated before launch.
