@@ -72,7 +72,7 @@ begin
  if exists(select 1 from conq_private.campaign_orders q where q.target=conq_announce_attack.target and q.status='pending') then raise exception 'target_busy'; end if;
  if (select count(*) from conq_private.campaign_orders q where q.attacker=u and q.status='pending')>=3 then raise exception 'attack_limit'; end if;
  if source is not null and not exists(select 1 from conq_private.plots where id=source and owner=u and not blocked) then raise exception 'source_unavailable'; end if;
- if source is not null and exists(select 1 from conq_private.campaign_orders q where q.target=source and q.status='pending' and q.deadline<=now()) then raise exception 'battle_due'; end if;
+ if source is not null and exists(select 1 from conq_private.campaign_orders q where q.target=conq_announce_attack.source and q.status='pending' and q.deadline<=now()) then raise exception 'battle_due'; end if;
  if exists(select 1 from conq_private.cooldowns c where c.attacker=u and c.plot=target and c.last_at>now()-interval '24 hours') then raise exception 'cooldown'; end if;
  select count(*) into ac from conq_private.heroes h where h.owner=u and h.id=any(units) and h.ready_at<=now()
  and (h.plot is null or (h.plot=source and h.role='reserve'))
