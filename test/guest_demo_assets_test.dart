@@ -10,6 +10,7 @@ import 'app_interaction_test.dart' show TestGrid,MemoryRepository;
 
 void main(){
  testWidgets('all eight bundled sprites decode and cover all 32 kinds',(tester) async {
+  await tester.runAsync(() async {
   for(final k in heroKinds){
    final data=await rootBundle.load('assets/game/hero_${k.id}.webp');
    final codec=await ui.instantiateImageCodec(data.buffer.asUint8List(data.offsetInBytes,data.lengthInBytes));
@@ -17,6 +18,7 @@ void main(){
    expect(frame.image.width,432);expect(frame.image.height,432);
    frame.image.dispose();codec.dispose();
   }
+  });
   expect(allHeroKinds.every((k)=>heroKinds.any((b)=>b.id==k.classId)),isTrue);
  });
  testWidgets('guest demo opens heroes without account and does not save progress',(tester)async{
