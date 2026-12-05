@@ -42,11 +42,16 @@ void main(){
   expect(page.game.recruitCard('sword_premium'),isTrue);page.changed();
   expect(repo.data,isNull);expect(real.gold,gold);expect(real.canPlay,isFalse);
   Navigator.of(tester.element(find.byType(HeroCardsPage))).pop();
-  await tester.pump();await tester.pump(const Duration(milliseconds:400));
-  await tester.tap(find.byKey(const ValueKey('exitGuestDemo')));
-  await tester.pump();
+  // Route transitions must finish before interacting with the underlying map.
+  await tester.pumpAndSettle(const Duration(milliseconds:50),EnginePhase.sendSemanticsUpdate,const Duration(seconds:10));
+  expect(find.byType(HeroCardsPage),findsNothing);
+  final exit=find.byKey(const ValueKey('exitGuestDemo')).hitTestable();
+  expect(exit,findsOneWidget);
+  await tester.tap(exit);
+  await tester.pumpAndSettle(const Duration(milliseconds:50),EnginePhase.sendSemanticsUpdate,const Duration(seconds:10));
   expect(find.byKey(const ValueKey('startGuestDemo')),findsOneWidget);
   expect(real.canPlay,isFalse);expect(repo.data,isNull);
+  expect(tester.takeException(),isNull);
   await tester.pumpWidget(const SizedBox());await tester.pump();
  });
 }
