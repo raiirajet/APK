@@ -62,9 +62,10 @@ class PowerComparison extends StatelessWidget{
   final wins=playerAttacks?battle.attackerWins:!battle.attackerWins;
   final delta=own-other;
   final status=dark?(wins?const Color(0xff8cd4ad):attackColor):(wins?const Color(0xff236a3c):const Color(0xff983b25));
-  return Container(key:const ValueKey('powerComparison'),padding:const EdgeInsets.all(10),decoration:BoxDecoration(
-    color:dark?const Color(0xff15352b):Theme.of(context).colorScheme.surfaceContainerHigh,borderRadius:BorderRadius.circular(12)),
-    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+  return Material(key:const ValueKey('powerComparison'),
+    color:dark?const Color(0xff15352b):Theme.of(context).colorScheme.surfaceContainerHigh,
+    borderRadius:BorderRadius.circular(12),clipBehavior:Clip.antiAlias,
+    child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Row(children:[
         Expanded(child:_power(attackTitle,'Angriffskraft',battle.attack*progress,attackCount,a,Icons.gavel,ink)),
         const SizedBox(width:8),
@@ -95,7 +96,7 @@ class PowerComparison extends StatelessWidget{
           _detail('Gesamt',battle.attack,battle.defense,ink),
           Text('Boni werden in der Reihenfolge der Kampfberechnung angewendet. Magier halbieren den Gebäudebonus. Rundung auf zwei Nachkommastellen.',style:TextStyle(color:ink,fontSize:11)),
         ])),
-    ]));
+    ])));
  }
  Widget _power(String owner,String title,double value,int count,Color color,IconData icon,Color ink)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
   Row(children:[Icon(icon,color:color,size:17),const SizedBox(width:4),Expanded(child:Text(owner,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:ink,fontSize:12)))]),

@@ -40,7 +40,7 @@ class _BattleSceneState extends State<BattleScene> with SingleTickerProviderStat
         final t=animation.value;
         final finished=t>=1;
         final phase=t<.23?'Aufstellung':t<.45?'Vormarsch':t<.80?'Kampf':t<1?'Entscheidung':r.won?'Sieg':'Niederlage';
-        return ListView(controller:scroll,padding:const EdgeInsets.all(12),children:[
+        return ListView(key:const ValueKey('battleScroll'),controller:scroll,padding:const EdgeInsets.all(12),children:[
           Center(child:Text(phase.toUpperCase(),key:const ValueKey('battlePhase'),style:const TextStyle(color:Color(0xffe5cb8a),fontWeight:FontWeight.bold,letterSpacing:2))),
           const SizedBox(height:8),
           PowerComparison(battle:r.result,attackCount:r.attackers.length,defenseCount:r.defenders.length,
