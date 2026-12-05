@@ -15,6 +15,7 @@ class BattleScene extends StatefulWidget{
 class _BattleSceneState extends State<BattleScene> with SingleTickerProviderStateMixin {
   late final AnimationController animation;
   bool initialized=false;
+  final scroll=ScrollController();
   @override void initState(){
     super.initState();
     animation=AnimationController(vsync:this,duration:const Duration(milliseconds:6200));
@@ -26,8 +27,8 @@ class _BattleSceneState extends State<BattleScene> with SingleTickerProviderStat
       if(MediaQuery.of(context).disableAnimations){animation.value=1;}else{animation.forward();}
     }
   }
-  @override void dispose(){animation.dispose();super.dispose();}
-  void replay(){if(MediaQuery.of(context).disableAnimations){animation.value=1;}else{animation.forward(from:0);}}
+  @override void dispose(){animation.dispose();scroll.dispose();super.dispose();}
+  void replay(){if(scroll.hasClients)scroll.jumpTo(0);if(MediaQuery.of(context).disableAnimations){animation.value=1;}else{animation.forward(from:0);}}
   @override Widget build(BuildContext context){
     final r=widget.replay;
     return Scaffold(backgroundColor:const Color(0xff0b1d19),
@@ -38,7 +39,7 @@ class _BattleSceneState extends State<BattleScene> with SingleTickerProviderStat
         final t=animation.value;
         final finished=t>=1;
         final phase=t<.23?'Aufstellung':t<.45?'Vormarsch':t<.80?'Kampf':t<1?'Entscheidung':r.won?'Sieg':'Niederlage';
-        return ListView(padding:const EdgeInsets.all(12),children:[
+        return ListView(controller:scroll,padding:const EdgeInsets.all(12),children:[
           Center(child:Text(phase.toUpperCase(),key:const ValueKey('battlePhase'),style:const TextStyle(color:Color(0xffe5cb8a),fontWeight:FontWeight.bold,letterSpacing:2))),
           const SizedBox(height:8),
           Row(children:[
@@ -106,7 +107,7 @@ List<_FighterPose> _formation(List<BattleFigure> units,bool left,Size size,doubl
     final hit=_pulse(t,.40+(i%3)*.055);
     final melee=switch(u.kind.classId){'rider'=>.055,'assassin'=>.08,'sword'=>.035,'paladin'=>.025,_=>.0};
     final direction=left?1.0:-1.0;
-    final x=(left?.04:.56)*size.width+stepX*(col+.5)+direction*size.width*(.025*advance+melee*hit-.02*retreat);
+    final x=(left ? .04 : .56)*size.width+stepX*(col+.5)+direction*size.width*(.025*advance+melee*hit-.02*retreat);
     final y=size.height*.23+stepY*(row+.5)-sprite*.07*hit;
     return _FighterPose(u,left,Offset(x,y),sprite,hit);
   });
@@ -144,7 +145,7 @@ class BattleSprite extends StatelessWidget{
     final asset='assets/game/hero_${u.kind.classId}.webp';
     return Semantics(label:'${u.kind.title}, Level ${u.level}${injured?', verwundet':''}',child:Stack(alignment:Alignment.bottomCenter,children:[
       Positioned(bottom:1,child:Container(width:pose.size*.70,height:pose.size*.13,decoration:BoxDecoration(color:const Color(0x99101a15),borderRadius:BorderRadius.circular(30),border:Border.all(color:pose.left?const Color(0xffe7a884):const Color(0xff90c7ef),width:1)))),
-      Positioned.fill(bottom:3,child:Opacity(opacity:injured?.46:1,child:Transform.rotate(angle:injured?(pose.left?-.16:.16):0,
+      Positioned.fill(bottom:3,child:Opacity(opacity:injured ? .46 : 1,child:Transform.rotate(angle:injured ? (pose.left ? -.16 : .16) : 0,
         child:Image.asset(asset,fit:BoxFit.contain,alignment:Alignment.bottomCenter,errorBuilder:(_,__,___)=>Icon(Icons.shield,color:pose.left?Colors.orangeAccent:Colors.lightBlueAccent))))),
       if(injured)const Positioned(top:0,right:0,child:Icon(Icons.local_hospital,color:Color(0xffffb9a8),size:15)),
     ]));

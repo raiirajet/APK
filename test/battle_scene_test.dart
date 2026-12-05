@@ -39,7 +39,9 @@ void main(){
   final ids=g.availableHeroes.take(3).map((u)=>u.id).toSet();
   g.fightCards('enemy',ids,remote:false,verified:true,confirmed:true);
   final replay=g.lastHeroReplay!;final balance=g.gold;final count=g.heroes.reports.length;
-  await tester.pumpWidget(MaterialApp(home:BattleScene(replay:replay)));
+  await tester.pumpWidget(MaterialApp(home:Scaffold(body:Builder(builder:(c)=>TextButton(
+    onPressed:()=>showBattleReplay(c,replay),child:const Text('Open'))))));
+  await tester.tap(find.text('Open'));await tester.pump();
   await tester.pump(const Duration(seconds:3));
   expect(find.byType(BattleField),findsOneWidget);
   await tester.tap(find.byKey(const ValueKey('skipBattle')));await tester.pumpAndSettle();
@@ -50,6 +52,11 @@ void main(){
   await tester.tap(again);await tester.pump();
   expect(find.byKey(const ValueKey('battleResult')),findsNothing);
   await tester.tap(find.byKey(const ValueKey('skipBattle')));await tester.pumpAndSettle();
+  final close=find.byKey(const ValueKey('closeBattle'));
+  await tester.scrollUntilVisible(close,200);await tester.ensureVisible(close);await tester.pumpAndSettle();
+  expect(close.hitTestable(),findsOneWidget);
+  await tester.tap(close.hitTestable());await tester.pumpAndSettle();
+  expect(find.text('Open'),findsOneWidget);
   expect(g.gold,balance);expect(g.heroes.reports.length,count);
   expect(tester.takeException(),isNull);
   await tester.pumpWidget(const SizedBox());await tester.pump();
