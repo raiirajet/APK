@@ -467,7 +467,7 @@ class _ReinforcementPageState extends State<ReinforcementPage>{
           label:Text(r.label),selected:role==r,onSelected:sending?null:(_)=>setState(()=>role=r))]),
         const SizedBox(height:6),
         FormationChange(before:before,after:after),
-        if(g.strategic&&dest!=null)Text('Reisezeit: ${g.marchMinutes(source,dest)} Minuten · Ankunft vor Belagerungsfrist erforderlich.'),
+        if(g.strategic&&dest!=null)...[Text('Reisezeit: ${g.marchMinutes(source,dest)} Minuten'),if(g.siegeAt(dest)!=null&&g.now+g.marchMinutes(source,dest)*60000>=g.siegeAt(dest)!.deadline)const Text('Zu spät für die laufende Schlacht. Wähle eine nähere Herkunft.',style:TextStyle(color:Colors.orange))],
         const SizedBox(height:8),
         Text('Helden auswählen · ${selected.length}/$free freie Plätze',key:const ValueKey('reinforceCount'),style:Theme.of(context).textTheme.titleMedium),
         if(candidates.isEmpty)const Text('Keine einsatzbereiten Helden an diesem Ausgangspunkt.'),
@@ -481,7 +481,7 @@ class _ReinforcementPageState extends State<ReinforcementPage>{
       ])),
       Padding(padding:const EdgeInsets.all(12),child:SizedBox(width:double.infinity,child:FilledButton(
         key:const ValueKey('sendReinforcement'),
-        onPressed:!sending&&selected.isNotEmpty&&chosen.length==selected.length&&selected.length<=free?send:null,
+        onPressed:!sending&&selected.isNotEmpty&&chosen.length==selected.length&&selected.length<=free&&(!g.strategic||dest==null||g.siegeAt(dest)==null||g.now+g.marchMinutes(source,dest)*60000<g.siegeAt(dest)!.deadline)?send:null,
         child:Text(selected.isEmpty?'Helden auswählen':'${selected.length} Helden entsenden · kostenlos'),
       ))),
     ])));
@@ -812,7 +812,7 @@ class _CampaignHQState extends State<CampaignHQ>{
   if(g.outgoingSieges.isEmpty)const Text('Keine laufenden Angriffe.'),
   for(final s in g.outgoingSieges)ListTile(title:Text('${s.type.label} gegen ${s.defender}'),subtitle:Text('${s.units.length} gebundene Helden · noch ${heroRecoveryLabel(s.deadline-g.now)}')),
   const Divider(),Text('Truppenbewegungen',style:Theme.of(context).textTheme.titleLarge),
-  for(final m in g.marches)ListTile(title:Text('${m.units.length} Helden → ${stationLabel(g,m.target)}'),subtitle:Text('Noch ${heroRecoveryLabel(m.arrival-g.now)}')),
+  for(final m in g.marches)Card(child:ListTile(title:Text('${m.units.length} Helden → ${stationLabel(g,m.target)}'),subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('${m.source==null?'Freie Sammlung':stationLabel(g,m.source!)} · Noch ${heroRecoveryLabel(m.arrival-g.now)}'),LinearProgressIndicator(value:m.progress(g.now))]))),
   if(g.marches.isEmpty)const Text('Keine Truppen unterwegs.'),
   const Divider(),Text('Inventar',style:Theme.of(context).textTheme.titleLarge),
   for(final u in g.heroes.units)ListTile(leading:SizedBox(width:40,height:52,child:HeroArt(game:g,kind:u.kind)),title:Text('${u.kind.title} · #${u.id}'),subtitle:Text('${g.heroStatus(u)}${u.assignment==null?'':' · ${stationLabel(g,u.assignment!)}'}')),

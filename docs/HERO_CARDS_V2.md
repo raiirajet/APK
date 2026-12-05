@@ -61,3 +61,6 @@ New real saves: one sword, 500 gold, zero diamonds. Existing rosters retained; f
 
 ### RC29 follow-up
 Daily hero market (10% discount, one offer/day), one-time milestone rewards, demo-only time advance, and sabotage (12h notice, 12h half passive income) added. Actual challenge remains free practice, not live player-vs-player. The server still uses the separate immediate remote staging model and must be migrated before launch.
+
+## RC30 – Campaign map and balance
+Saved march origin/departure with progress and illustrative straight-line map routes; siege countdown markers. Late reinforcements rejected. Six shared rival defense units per owner, at most two on L1, separate three-unit attack pool. Local simulation only; rivals redistribute on ownership changes. Overdue roster normalization uses battle time. Legacy marches with no source show a destination marker. Online not deployed.

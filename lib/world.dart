@@ -62,7 +62,7 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
   void stopLocation(){locationEpoch++;locating=false;sub?.cancel();sub=null;motion.clearFix();gps=null;fixTime=null;accuracy=999;fake=false;rentCell=null;rentStart=null;rentDone=false;status='GPS nicht aktiviert';}
   final search=TextEditingController();
   StreamSubscription<Position>? sub;
-  Timer? claimTimer,rentTimer;
+  Timer? claimTimer,rentTimer,militaryTimer;
   String? rentCell;
   DateTime? rentStart;
   bool rentDone=false;
@@ -79,7 +79,7 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
   WorldGrid get grid=>widget.grid;
   String t(int key)=>tr(game.language,key);
   @override
-  void initState(){super.initState();if(widget.trainingCenter!=null)center=widget.trainingCenter!;WidgetsBinding.instance.addObserver(this);rentTimer=Timer.periodic(const Duration(seconds:1),(_)=>checkRent());}
+  void initState(){super.initState();if(widget.trainingCenter!=null)center=widget.trainingCenter!;WidgetsBinding.instance.addObserver(this);rentTimer=Timer.periodic(const Duration(seconds:1),(_)=>checkRent());militaryTimer=Timer.periodic(const Duration(seconds:2),(_){if(mounted&&foreground&&widget.active&&showMilitary&&game.strategic&&(game.marches.isNotEmpty||game.sieges.isNotEmpty))setState((){});});}
   @override
   void didUpdateWidget(covariant WorldPage old){super.didUpdateWidget(old);if(old.grid!=widget.grid){geometry.clear();centers.clear();restrictions.clear();disks.clear();}if(old.game!=widget.game){if(widget.trainingCenter!=null){center=widget.trainingCenter!;}claimTimer?.cancel();claiming=null;remaining=0;selected=null;rentCell=null;rentStart=null;rentDone=false;fake=false;gps=null;accuracy=999;fixTime=null;status='GPS nicht aktiviert';stopLocation();}if(old.active&&!widget.active&&!widget.training){stopLocation();}if(!widget.active&&claiming!=null){claimTimer?.cancel();claiming=null;remaining=0;}}
   @override
@@ -88,7 +88,7 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
     if(!foreground&&claiming!=null)cancelClaim('Eroberung abgebrochen');
   }
   @override
-  void dispose(){WidgetsBinding.instance.removeObserver(this);stopLocation();claimTimer?.cancel();rentTimer?.cancel();search.dispose();controller.dispose();super.dispose();}
+  void dispose(){WidgetsBinding.instance.removeObserver(this);stopLocation();claimTimer?.cancel();rentTimer?.cancel();militaryTimer?.cancel();search.dispose();controller.dispose();super.dispose();}
   void message(String s){if(mounted)ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content:Text(s)));}
   bool get freshGps=>foreground&&widget.active&&motionAllowed&&gps!=null&&accuracy<=20&&(widget.training&&fake||(fixTime!=null&&DateTime.now().difference(fixTime!).inMilliseconds>=0&&DateTime.now().difference(fixTime!).inMilliseconds<=10000));
   // Rental and local duels retain the original physical-presence rule.
@@ -264,6 +264,44 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
   Widget building(Territory t,{double size=100,String? id})=>BuildingArt(t.level,size:size,skin:t.owner=='me'?(id==null?game.cosmetic('building'):game.plotCosmetic(id,'building')):'',roof:t.owner=='me'?(id==null?game.cosmetic('roof'):game.plotCosmetic(id,'roof')):'',facade:t.owner=='me'?(id==null?game.cosmetic('facade'):game.plotCosmetic(id,'facade')):'',light:t.owner=='me'?(id==null?game.cosmetic('light'):game.plotCosmetic(id,'light')):'');
   bool militaryVisible=true;
   bool get showMilitary=>militaryVisible&&(!widget.training||widget.guestDemo);
+  List<Polyline> campaignRoutes(){
+    if(!showMilitary||!game.strategic||zoom<13)return [];
+    final lines=<Polyline>[];
+    for(final march in game.marches){
+      final source=march.source;if(source==null)continue;
+      try{
+        if(game.plotBlocked(source)||game.plotBlocked(march.target))continue;
+        lines.add(Polyline(points:[centerFor(source),centerFor(march.target)],strokeWidth:3,color:const Color(0xffe2bd75)));
+      }catch(_){continue;}
+    }
+    return lines;
+  }
+  List<Marker> campaignMarkers(){
+    if(!showMilitary||!game.strategic||zoom<13)return [];
+    final markers=<Marker>[];
+    for(final march in game.marches){
+      try{
+        if(game.plotBlocked(march.target))continue;
+        final end=centerFor(march.target),start=march.source==null?end:centerFor(march.source!);
+        final p=march.progress(game.now);
+        final position=LatLng(start.latitude+(end.latitude-start.latitude)*p,start.longitude+(end.longitude-start.longitude)*p);
+        markers.add(Marker(point:position,width:100,height:34,child:IgnorePointer(child:Center(child:Container(
+          padding:const EdgeInsets.symmetric(horizontal:6,vertical:3),decoration:BoxDecoration(color:const Color(0xef102a20),borderRadius:BorderRadius.circular(8),border:Border.all(color:GameStyle.gold)),
+          child:Text('↗ ${march.units.length} · ${((march.arrival-game.now).clamp(0,1<<31)/60000).ceil()}m',style:const TextStyle(color:Colors.white,fontSize:11)),
+        )))));
+      }catch(_){continue;}
+    }
+    for(final siege in game.sieges){
+      try{
+        if(game.plotBlocked(siege.target))continue;
+        markers.add(Marker(point:centerFor(siege.target),width:110,height:40,child:GestureDetector(onTap:()=>showCampaignHQ(context,game,widget.changed),child:Align(alignment:Alignment.topCenter,child:Container(
+          padding:const EdgeInsets.symmetric(horizontal:5,vertical:3),decoration:BoxDecoration(color:const Color(0xee4b2925),borderRadius:BorderRadius.circular(7),border:Border.all(color:Colors.orangeAccent)),
+          child:Text('${siege.defender=='me'?'⚠':'⚔'} ${siege.type.label} · ${((siege.deadline-game.now).clamp(0,1<<31)/3600000).ceil()}h',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:10,fontWeight:FontWeight.bold)),
+        )))));
+      }catch(_){continue;}
+    }
+    return markers;
+  }
   List<Marker> ownerMarkers(){
     if(zoom<16)return [];
     final ids=nearby(10,zoom>=17?4:10);
@@ -405,7 +443,10 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
       final map=Stack(children:[
         FlutterMap(key:mapWidgetKey,mapController:controller,options:MapOptions(initialCenter:center,initialZoom:zoom,minZoom:2,maxZoom:19,onPositionChanged:(camera,gesture)=>cameraChanged(camera.center,camera.zoom),onTap:(tap,p){if(!validMapCoordinate(p))return;if(zoom<15){controller.move(p,16);return;}selectPlot(grid.id(p));}),children:[
           if(widget.showTiles)ColorFiltered(colorFilter:const ColorFilter.matrix([.85,.10,.03,0,8,.08,.86,.06,0,9,.03,.12,.77,0,12,0,0,0,1,0]),child:TileLayer(urlTemplate:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',userAgentPackageName:'ch.conqaro.app',maxNativeZoom:19)),
-          PolygonLayer(polygons:polygons()),MarkerLayer(markers:ownerMarkers()),
+          PolygonLayer(polygons:polygons()),
+          if(showMilitary&&game.strategic)PolylineLayer(polylines:campaignRoutes()),
+          MarkerLayer(markers:ownerMarkers()),
+          if(showMilitary&&game.strategic)MarkerLayer(markers:campaignMarkers()),
           if(gps!=null&&!widget.training)CircleLayer(circles:[CircleMarker(point:gps!,radius:Rules.captureRadiusMeters,useRadiusInMeter:true,color:GameStyle.mint.withValues(alpha:.035),borderColor:GameStyle.teal.withValues(alpha:.75),borderStrokeWidth:1.5)]),
           if(gps!=null)MarkerLayer(markers:[Marker(point:gps!,width:30,height:30,child:GestureDetector(behavior:HitTestBehavior.opaque,onTap:()=>selectPlot(grid.id(gps!)),child:Container(decoration:BoxDecoration(color:Colors.blue,shape:BoxShape.circle,border:Border.all(color:Colors.white,width:3),boxShadow:const [BoxShadow(blurRadius:8,color:Colors.black26)]))))]),
         ]),

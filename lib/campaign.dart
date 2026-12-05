@@ -29,12 +29,13 @@ class SiegeOrder{
  }
 }
 class MarchOrder{
- final int id,arrival;final String target;final Set<int> units;final HeroRole role;
- MarchOrder(this.id,this.target,Iterable<int> ids,this.role,this.arrival):units=Set.unmodifiable(ids);
- Map<String,dynamic> toJson()=>{'id':id,'target':target,'units':units.toList(),'role':role.name,'arrival':arrival};
+ final int id,arrival,departed;final String target;final String? source;final Set<int> units;final HeroRole role;
+ MarchOrder(this.id,this.target,Iterable<int> ids,this.role,this.arrival,{this.source,this.departed=0}):units=Set.unmodifiable(ids);
+ double progress(int now)=>departed<=0||arrival<=departed?0:((now-departed)/(arrival-departed)).clamp(0.0,1.0).toDouble();
+ Map<String,dynamic> toJson()=>{'id':id,'target':target,'units':units.toList(),'role':role.name,'arrival':arrival,'source':source,'departed':departed};
  static MarchOrder? parse(dynamic j){
   if(j is! Map||j['id'] is! int||j['arrival'] is! int||j['target'] is! String)return null;
   final ids=_ids(j['units']);if(ids==null||ids.isEmpty||ids.length>20||!['defense','reserve'].contains(j['role']))return null;
-  return MarchOrder(j['id'],j['target'],ids,j['role']=='reserve'?HeroRole.reserve:HeroRole.defense,j['arrival']);
+  return MarchOrder(j['id'],j['target'],ids,j['role']=='reserve'?HeroRole.reserve:HeroRole.defense,j['arrival'],source:j['source'] is String?j['source']:null,departed:j['departed'] is int?j['departed']:0);
  }
 }

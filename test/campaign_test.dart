@@ -60,4 +60,31 @@ void main(){
   time+=24*Rules.hourMs;g.accrue(time);
   expect(g.gold-base,54);expect(g.hourlyIncome,3);
  });
+ test('bot defense shares six unique units across plots',(){
+  final g=Game.newCampaign(clock:()=>t);
+  for(var i=0;i<8;i++){g.seed('bot$i',level:1);}
+  final all=[for(var i=0;i<8;i++)...g.heroDefenders('bot$i')];
+  expect(all.length,6);expect(all.map((u)=>u.id).toSet().length,6);
+  expect(g.heroDefenders('bot0').length,lessThanOrEqualTo(2));
+ });
+ test('march origin persists and late reinforcements are rejected',(){
+  var time=t;final g=Game.newCampaign(clock:()=>time)..seed('home',owner:'me')..seed('other',owner:'me');
+  g.travelTime=(_,__)=>30;
+  final u=g.heroes.units.single;expect(g.saveHeroStationing('other',{u.id:HeroRole.defense}),true);
+  expect(g.announceBotSiege('home'),true);
+  time+=Rules.dayMs-30*60000;
+  expect(g.dispatchMarch('home','other',{u.id},HeroRole.defense),false);
+  expect(u.assignment,'other');
+  // Use a separate order to avoid manipulating a running clock backwards.
+  time+=Rules.dayMs;
+  final h=Game.newCampaign(clock:()=>time)..seed('home',owner:'me')..seed('other',owner:'me');
+  h.travelTime=(_,__)=>30;final unit=h.heroes.units.single;
+  expect(h.saveHeroStationing('other',{unit.id:HeroRole.defense}),true);
+  expect(h.dispatchMarch('home','other',{unit.id},HeroRole.defense),true);
+  time+=15*60000;
+  final loaded=Game.fromJson(h.toJson(),clock:()=>time);
+  expect(loaded.marches.single.source,'other');
+  expect(loaded.marches.single.progress(time),closeTo(.5,.0001));
+  expect(loaded.availableHeroes,isEmpty);
+ });
 }

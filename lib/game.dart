@@ -227,22 +227,39 @@ class Game {
     sieges.add(SiegeOrder(nextCampaignId++,target,'me',t.owner,type,now+type.hours*Rules.hourMs,plan.unitIds,price,premium));
     cooldown['me/$target']=now;notice('${type.label} angekündigt: ${type.hours} Stunden.');return true;
   }
-  bool announceBotSiege(String target){
+  bool announceBotSiege(String target,{CampaignAttack type=CampaignAttack.siege}){
     tick();if(!strategic||!canPlay||cell(target).owner!='me'||!canDuel(target,'Atlas',remote:true,verified:false)||incomingSieges.isNotEmpty)return false;
     final price=Rules.remoteCosts[cell(target).level-1];
     if(balance('Atlas')<price)return false;
     bots['Atlas']=balance('Atlas')-price;cooldown['Atlas/$target']=now;
-    sieges.add(SiegeOrder(nextCampaignId++,target,'Atlas','me',CampaignAttack.siege,now+Rules.dayMs,{},price,0));
-    notice('Atlas greift an! 24 Stunden Verteidigungszeit.');return true;
+    sieges.add(SiegeOrder(nextCampaignId++,target,'Atlas','me',type,now+type.hours*Rules.hourMs,{},price,0));
+    notice('Atlas: ${type.label} · ${type.hours} Stunden Verteidigungszeit.');return true;
   }
-  List<HeroUnit> siegeAttackers(SiegeOrder s)=>s.attacker=='me'?heroes.units.where((u)=>s.units.contains(u.id)&&u.ready(now)).toList():heroBotArmy(s.attacker,cell(s.target).level,attack:true);
+  List<HeroUnit> campaignBotDefense(String owner,String target){
+    final plots=territories.entries.where((e)=>e.value.owner==owner&&!plotBlocked(e.key)).map((e)=>e.key).toList()..sort();
+    if(!plots.contains(target))return [];
+    final roster=heroBotArmy(owner,6,attack:false),result=<HeroUnit>[];
+    final assigned=<String,int>{};
+    for(var i=0;i<roster.length;i++){
+      final plot=plots[i%plots.length];
+      final cap=min(heroCapacity(cell(plot).level),cell(plot).level+1);
+      if((assigned[plot]??0)>=cap)continue;
+      assigned[plot]=(assigned[plot]??0)+1;
+      if(plot==target)result.add(roster[i]);
+    }
+    return result;
+  }
+  List<HeroUnit> campaignBotAttack(String owner,int level)=>heroBotArmy(owner,level,attack:true).take(3).map((u)=>HeroUnit(u.id-100,u.kindId,level:u.level)).toList();
+  List<HeroUnit> siegeAttackers(SiegeOrder s)=>s.attacker=='me'?heroes.units.where((u)=>s.units.contains(u.id)&&u.ready(now)).toList():campaignBotAttack(s.attacker,cell(s.target).level);
   HeroBattle siegePreview(SiegeOrder s)=>calculateHeroBattle(siegeAttackers(s),heroDefenders(s.target),cell(s.target).level);
   bool dispatchMarch(String target,String? source,Set<int> ids,HeroRole role){
     tick();if(!strategic||ids.isEmpty||ids.length>reinforcementSlots(target))return false;
+    final deadline=siegeAt(target)?.deadline;
+    if(deadline!=null&&now+marchMinutes(source,target)*60000>=deadline)return false;
     final units=reinforcementCandidates(target,source).where((u)=>ids.contains(u.id)).toList();
     if(units.length!=ids.length)return false;
     for(final u in units){u.release();}
-    marches.add(MarchOrder(nextCampaignId++,target,ids,role,now+marchMinutes(source,target)*60000));return true;
+    marches.add(MarchOrder(nextCampaignId++,target,ids,role,now+marchMinutes(source,target)*60000,source:source,departed:now));return true;
   }
   void _advanceCampaign(int time){
     if(_advancing)return;
@@ -273,8 +290,8 @@ class Game {
       if(s.attacker=='me'){record(s.cost,'siegeRefund',s.target,at:s.deadline);recordDiamonds(s.premium,'siegeRefund',s.target);}
       else{bots[s.attacker]=balance(s.attacker)+s.cost;}notice('Angriff aufgehoben.');return;
     }
-    final a=s.attacker=='me'?heroes.units.where((u)=>s.units.contains(u.id)&&u.ready(s.deadline)).toList():heroBotArmy(s.attacker,t.level,attack:true);
-    final def=s.defender=='me'?heroes.assigned(s.target,s.deadline).where((u)=>u.role==HeroRole.defense).toList():heroBotArmy(s.defender,t.level,attack:false);
+    final a=s.attacker=='me'?heroes.units.where((u)=>s.units.contains(u.id)&&u.ready(s.deadline)).toList():campaignBotAttack(s.attacker,t.level);
+    final def=s.defender=='me'?heroes.assigned(s.target,s.deadline).where((u)=>u.role==HeroRole.defense).toList():campaignBotDefense(s.defender,s.target);
     final breakdown=explainHeroBattle(a,def,t.level),result=breakdown.battle;
     final won=s.attacker=='me'?result.attackerWins:!result.attackerWins;
     final mine=s.attacker=='me'?a:def,low=min(result.attack,result.defense),high=max(result.attack,result.defense);
@@ -294,20 +311,20 @@ class Game {
     }
     t.protectedUntil=max(t.protectedUntil,s.deadline+Rules.dayMs);
     if(won){wins++;event('win',25,at:s.deadline);}else{losses++;}
-    syncHeroCards();
+    syncHeroCards(at:s.deadline);
     final outcome=s.type==CampaignAttack.siege?(result.attackerWins?'Gebiet erobert':'Gebiet gehalten'):s.type==CampaignAttack.raid?(result.attackerWins?'Überfall: $loot Gold Beute':'Überfall abgewehrt'):result.attackerWins?'Einkommen 12 Stunden reduziert':'Sabotage abgewehrt';
     final report='${won?'Sieg':'Niederlage'} · ${s.type.label} · $outcome · Angriff ${result.attack} / Verteidigung ${result.defense} · Verwundete $injured/${mine.length}';
     heroes.report(report);notice(report);
     lastHeroReplay=BattleReplay(attackers:ra,defenders:rd,result:result,playerAttacks:s.attacker=='me',opponent:s.attacker=='me'?s.defender:s.attacker,outcome:outcome,report:report,cost:s.attacker=='me'?s.cost:0,diamonds:s.attacker=='me'?s.premium:0,reward:reward,xp:won?25:0,breakdown:breakdown,buildingLevelAfter:s.type==CampaignAttack.siege&&s.attacker=='me'&&won?t.level:null);
   }
   BattleReplay? lastHeroReplay;
-  void syncHeroCards(){
+  void syncHeroCards({int? at}){
     final counts=<String,int>{};
     for(final u in heroes.units){
       final id=u.assignment;if(id==null){u.release();continue;}
       final cap=cell(id).owner=='me'&&!plotBlocked(id)?heroCapacity(cell(id).level):0;
       final n=counts[id]??0;
-      if(!u.ready(now)||n>=cap){u.release();}else{counts[id]=n+1;}
+      if(!u.ready(at??now)||n>=cap||heroCommitted(u.id)){u.release();}else{counts[id]=n+1;}
     }
   }
   List<HeroUnit> get woundedHeroes=>heroes.units.where((u)=>!u.ready(now)).toList()..sort((a,b)=>a.readyAt.compareTo(b.readyAt));
@@ -357,7 +374,7 @@ class Game {
   List<HeroUnit> heroReserve(String id)=>heroStationed(id).where((u)=>u.role==HeroRole.reserve).toList();
   List<HeroUnit> get attackReadyHeroes=>heroes.units.where((u)=>u.ready(now)&&!heroCommitted(u.id)&&
     (u.assignment==null||(u.role==HeroRole.reserve&&canManageStation(u.assignment!)))).toList();
-  List<HeroUnit> heroDefenders(String id)=>cell(id).owner.isEmpty||plotBlocked(id)?<HeroUnit>[]:cell(id).owner=='me'?heroGarrison(id):heroBotArmy(cell(id).owner,cell(id).level,attack:false);
+  List<HeroUnit> heroDefenders(String id)=>cell(id).owner.isEmpty||plotBlocked(id)?<HeroUnit>[]:cell(id).owner=='me'?heroGarrison(id):strategic?campaignBotDefense(cell(id).owner,id):heroBotArmy(cell(id).owner,cell(id).level,attack:false);
   List<HeroUnit> selectedHeroes(Set<int> ids)=>attackReadyHeroes.where((u)=>ids.contains(u.id)).toList();
   List<String> get armySources=>territories.keys.where(canManageStation).toList()..sort();
   List<HeroUnit> heroesForArmySource(String? source){
@@ -665,7 +682,7 @@ class Game {
     for(final raw in j['sieges']??[]){final s=SiegeOrder.parse(raw);if(s!=null&&g.siegeAt(s.target)==null&&s.units.every((id)=>!g.heroCommitted(id)))g.sieges.add(s);}
     for(final raw in j['marches']??[]){final m=MarchOrder.parse(raw);if(m!=null&&m.units.every((id)=>!g.heroCommitted(id)))g.marches.add(m);}
     for(final id in [...g.recruits.map((r)=>r.id),...g.sieges.map((s)=>s.id),...g.marches.map((m)=>m.id)]){g.nextCampaignId=max(g.nextCampaignId,id+1);}
-    g.syncHeroCards();
+    if(!g.strategic)g.syncHeroCards();
     return g;
   }
 }
