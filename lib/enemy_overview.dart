@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'game.dart';
 import 'heroes.dart';
 import 'hero_cards.dart';
+import 'military_ui.dart';
 
 enum EnemyAttackMode { local, remote }
 
@@ -92,11 +93,11 @@ class _EnemyOverviewState extends State<EnemyOverview> {
             Text(data.owner,style:Theme.of(context).textTheme.headlineSmall),
             Text('${Rules.buildings[data.level-1]} · Gebäude-Level ${data.level}'),
             const SizedBox(height:8),
-            Text('${heroNumber(data.effectiveDefense)} DEF',key:const ValueKey('enemyDefensePower'),
+            Text('${heroNumber(data.effectiveDefense)} Verteidigung',key:const ValueKey('enemyDefensePower'),
               style:const TextStyle(color:Color(0xff72b1e8),fontSize:28,fontWeight:FontWeight.w800)),
             Text('${data.defenders.length} stationierte Verteidiger'),
             const Divider(),
-            Text('Summe Karten-DEF: ${heroNumber(data.baseDefense)}'),
+            Text('Grundwert der Verteidiger: ${heroNumber(data.baseDefense)}'),
             Text('Gebäudebonus: +${(data.fortification*100).round()} %'),
             Text('Kommandantenbonus: +${data.commander?10:0} %'),
             if(g.protected(plot))const Text('Gebiet geschützt',style:TextStyle(color:Colors.orange)),
@@ -114,7 +115,7 @@ class _EnemyOverviewState extends State<EnemyOverview> {
               Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 Text(u.kind.name,style:const TextStyle(fontWeight:FontWeight.bold,fontSize:15)),
                 Text('${u.kind.tierName} · Level ${u.level} · ${u.kind.rarity}',style:TextStyle(color:heroTierColor(u.kind),fontSize:12)),
-                Text('ATK ${heroNumber(u.attack)} · DEF ${heroNumber(u.defense)}'),
+                HeroStats(attack:u.attack,defense:u.defense),
                 Text(u.kind.ability,style:const TextStyle(fontSize:12)),
               ])),
             ]))),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'game.dart';
 import 'heroes.dart';
 import 'battle_scene.dart';
+import 'military_ui.dart';
 
 const cardGold=Color(0xffd7b66f);
 const cardGreen=Color(0xff102c26);
@@ -122,8 +123,74 @@ class _HeroCardsPageState extends State<HeroCardsPage>{
 
 String stationLabel(Game g,String id){
   final t=g.cell(id);
-  final suffix=id.length>6?id.substring(id.length-6):id;
-  return '${Rules.buildings[t.level-1]} · L${t.level} · #$suffix';
+  final owned=g.territories.keys.where((k)=>g.cell(k).owner=='me').toList()..sort();
+  final n=owned.indexOf(id)+1;
+  final title=t.customName.isNotEmpty?t.customName:n>0?'Grundstück $n':Rules.buildings[t.level-1];
+  return '$title · L${t.level}';
+}
+
+Future<void> renameMilitaryPlot(BuildContext context,Game g,String id,VoidCallback changed) async {
+  var name=g.cell(id).customName;
+  final result=await showDialog<String>(context:context,builder:(c)=>AlertDialog(
+    title:const Text('Grundstück benennen'),
+    content:TextFormField(initialValue:name,maxLength:32,autofocus:true,
+      decoration:const InputDecoration(labelText:'Eigener Name',hintText:'z. B. Festung Nord'),
+      onChanged:(v)=>name=v),
+    actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Abbrechen')),
+      FilledButton(onPressed:()=>Navigator.pop(c,name),child:const Text('Speichern'))]));
+  if(result!=null&&context.mounted){
+    final ok=g.renamePlot(id,result);
+    if(ok)changed();
+    if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(ok?'Name gespeichert.':'Name konnte nicht gespeichert werden.')));
+  }
+}
+class PlotPicker extends StatelessWidget {
+  final Game game;
+  final String label;
+  final String? value;
+  final List<String> plots;
+  final bool allowFree,enabled;
+  final ValueChanged<String?> onChanged;
+  const PlotPicker({super.key,required this.game,required this.label,required this.value,
+    required this.plots,required this.onChanged,this.allowFree=false,this.enabled=true});
+  @override Widget build(BuildContext context){
+    final g=game;
+    final title=value==null?(allowFree?'Freie Heldensammlung':'Grundstück auswählen'):stationLabel(g,value!);
+    return Padding(padding:const EdgeInsets.symmetric(vertical:4),child:OutlinedButton(
+      onPressed:!enabled?null:()async{
+        String query='';
+        final result=await showModalBottomSheet<(bool,String?)>(context:context,isScrollControlled:true,useSafeArea:true,
+          builder:(c)=>StatefulBuilder(builder:(c,update)=>Padding(
+            padding:EdgeInsets.only(bottom:MediaQuery.viewInsetsOf(c).bottom),
+            child:FractionallySizedBox(heightFactor:.78,child:Column(children:[
+              Padding(padding:const EdgeInsets.all(12),child:Text(label,style:Theme.of(c).textTheme.titleLarge)),
+              Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:TextField(
+                decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Grundstück suchen'),
+                onChanged:(v)=>update(()=>query=v.toLowerCase().trim()))),
+              Expanded(child:ListView(children:[
+                if(allowFree&&('freie heldensammlung'.contains(query)))ListTile(
+                  leading:const Icon(Icons.groups),title:const Text('Freie Heldensammlung'),
+                  trailing:value==null?const Icon(Icons.check):null,onTap:()=>Navigator.pop(c,(true,null))),
+                for(final id in plots.where((id)=>'${stationLabel(g,id)} ${Rules.buildings[g.cell(id).level-1]}'.toLowerCase().contains(query)))
+                  ListTile(key:ValueKey('pickPlot-$id'),leading:const Icon(Icons.fort),
+                    title:Text(stationLabel(g,id)),subtitle:Text('${Rules.buildings[g.cell(id).level-1]} · ${g.heroStationed(id).length}/${heroCapacity(g.cell(id).level)} Helden'),
+                    trailing:value==id?const Icon(Icons.check):null,onTap:()=>Navigator.pop(c,(true,id))),
+              ])),
+            ])),
+          )));
+        if(result!=null&&context.mounted)onChanged(result.$2);
+      },
+      style:OutlinedButton.styleFrom(padding:const EdgeInsets.symmetric(horizontal:12,vertical:10),minimumSize:const Size(double.infinity,54)),
+      child:Row(children:[
+        Icon(value==null&&allowFree?Icons.groups:Icons.fort),
+        const SizedBox(width:10),
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(label,style:Theme.of(context).textTheme.labelSmall),
+          Text(title,maxLines:1,overflow:TextOverflow.ellipsis),
+        ])),const Icon(Icons.expand_more),
+      ]),
+    ));
+  }
 }
 
 Future<void> showOwnedGarrisons(BuildContext context,Game g,VoidCallback changed) async {
@@ -145,7 +212,7 @@ class _OwnedGarrisonsPageState extends State<OwnedGarrisonsPage> {
         leading:const Icon(Icons.fort),
         title:Text(stationLabel(g,id)),
         subtitle:Text('${g.heroStationed(id).length}/${heroCapacity(g.cell(id).level)} belegt · ${g.heroGarrison(id).length} DEF · ${g.heroReserve(id).length} ATK${g.canManageStation(id)?'':' · gesperrt'}'),
-        trailing:const Icon(Icons.chevron_right),
+        trailing:IconButton(tooltip:'Grundstück benennen',icon:const Icon(Icons.edit_outlined),onPressed:!g.canManageStation(id)?null:()async{await renameMilitaryPlot(context,g,id,widget.changed);if(mounted)setState((){});}),
         onTap:!g.canManageStation(id)?null:()async{
           await showGarrisonManager(context,g,id,widget.changed);
           if(mounted)setState((){});
@@ -251,7 +318,7 @@ class _GarrisonManagerState extends State<GarrisonManager> {
           const SizedBox(width:8),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text('${u.kind.title} · L${u.level}',style:const TextStyle(fontWeight:FontWeight.bold)),
-            Text('ATK ${heroNumber(u.attack)} · DEF ${heroNumber(u.defense)}',style:const TextStyle(fontSize:11)),
+            HeroStats(attack:u.attack,defense:u.defense),
             Text(!u.ready(g.now)?'Lazarett':u.assignment==null?'Frei verfügbar':u.assignment==plot?'Hier · ${u.role.label}':'${stationLabel(g,u.assignment!)} · ${u.role.label}',style:const TextStyle(fontSize:11)),
             Wrap(key:ValueKey('stationRole-${u.id}'),spacing:5,runSpacing:0,children:[
               for(final choice in [('defense','Verteidigen'),('reserve','Reserve'),('none',u.assignment==plot||draft.containsKey(u.id)?'Freigeben':'Nicht hier')])
@@ -378,36 +445,40 @@ class _ReinforcementPageState extends State<ReinforcementPage>{
     final free=dest==null?0:g.reinforcementSlots(dest);
     final candidates=dest==null?<HeroUnit>[]:g.reinforcementCandidates(dest,source);
     final chosen=candidates.where((u)=>selected.contains(u.id)).toList();
-    final power=role==HeroRole.defense?calculateHeroBattle([],chosen,dest==null?1:g.cell(dest).level).defense:calculateHeroBattle(chosen,[],1).attack;
+    final oldDef=dest==null?<HeroUnit>[]:g.heroGarrison(dest);
+    final oldAtk=dest==null?<HeroUnit>[]:g.heroReserve(dest);
+    final level=dest==null?1:g.cell(dest).level;
+    final before=HeroBattle(calculateHeroBattle(oldAtk,[],1).attack,calculateHeroBattle([],oldDef,level).defense);
+    final after=HeroBattle(calculateHeroBattle([...oldAtk,if(role==HeroRole.reserve)...chosen],[],1).attack,
+      calculateHeroBattle([],[...oldDef,if(role==HeroRole.defense)...chosen],level).defense);
     return Scaffold(appBar:AppBar(title:const Text('Verstärkungen')),body:SafeArea(child:Column(children:[
       Expanded(child:ListView(padding:const EdgeInsets.all(12),children:[
-        const Text('Verlege freie Helden oder stationierte Einheiten zwischen eigenen Grundstücken. Die bestehende Zielgarnison bleibt erhalten.'),
-        const SizedBox(height:8),Text('Zielgrundstück',style:Theme.of(context).textTheme.titleMedium),
+        PlotPicker(key:const ValueKey('reinforceSourcePicker'),game:g,label:'Herkunft',value:source,plots:plots.where((id)=>id!=dest).toList(),allowFree:true,enabled:!sending,
+          onChanged:(id)=>setState((){source=id;selected.clear();error=null;})),
+        const Center(child:Icon(Icons.arrow_downward,size:18)),
+        PlotPicker(key:const ValueKey('reinforceTargetPicker'),game:g,label:'Zielgrundstück',value:dest,plots:plots,enabled:!sending&&plots.isNotEmpty,
+          onChanged:(id)=>setState((){target=id;if(source==id)source=null;selected.clear();error=null;})),
         if(plots.isEmpty)const Text('Keine eigenen verfügbaren Grundstücke.'),
-        Wrap(spacing:6,children:[for(final id in plots)ChoiceChip(key:ValueKey('reinforceTarget-$id'),label:Text(stationLabel(g,id)),selected:dest==id,
-          onSelected:sending?null:(_)=>setState((){target=id;if(source==id)source=null;selected.clear();error=null;}))]),
-        Text('Herkunft',style:Theme.of(context).textTheme.titleMedium),
-        Wrap(spacing:6,children:[for(final id in <String?>[null,...plots.where((id)=>id!=dest)])ChoiceChip(
-          key:ValueKey('reinforceSource-${id??"free"}'),label:Text(id==null?'Freie Sammlung':stationLabel(g,id)),selected:source==id,
-          onSelected:sending?null:(_)=>setState((){source=id;selected.clear();error=null;}))]),
-        Text('Aufgabe am Ziel',style:Theme.of(context).textTheme.titleMedium),
-        Wrap(spacing:6,children:[for(final r in HeroRole.values)ChoiceChip(key:ValueKey('reinforceRole-${r.name}'),label:Text(r.label),selected:role==r,
-          onSelected:sending?null:(_)=>setState(()=>role=r))]),
-        Text('${selected.length}/$free freie Zielplätze belegt · ${heroNumber(power)} ${role==HeroRole.defense?'DEF':'ATK'} (Formation)',key:const ValueKey('reinforceCount')),
-        const Text('Die angezeigte Stärke ist die neue Teilformation; Kommandantenboni werden in der gesamten Garnison nicht doppelt gezählt.',style:TextStyle(fontSize:12)),
+        Wrap(spacing:6,children:[for(final r in HeroRole.values)ChoiceChip(
+          key:ValueKey('reinforceRole-${r.name}'),avatar:Icon(r==HeroRole.defense?Icons.shield:Icons.gavel,size:16),
+          label:Text(r.label),selected:role==r,onSelected:sending?null:(_)=>setState(()=>role=r))]),
+        const SizedBox(height:6),
+        FormationChange(before:before,after:after),
+        const SizedBox(height:8),
+        Text('Helden auswählen · ${selected.length}/$free freie Plätze',key:const ValueKey('reinforceCount'),style:Theme.of(context).textTheme.titleMedium),
         if(candidates.isEmpty)const Text('Keine einsatzbereiten Helden an diesem Ausgangspunkt.'),
         for(final u in candidates)Card(child:CheckboxListTile(
           key:ValueKey('reinforceHero-${u.id}'),value:selected.contains(u.id),
           onChanged:sending?null:(v)=>setState((){if(v==true){if(selected.length<free){selected.add(u.id);error=null;}else{error='Keine weiteren Zielplätze frei.';}}else{selected.remove(u.id);error=null;}}),
-          secondary:SizedBox(width:42,height:56,child:HeroArt(game:g,kind:u.kind)),title:Text(u.kind.title),
-          subtitle:Text('L${u.level} · ATK ${heroNumber(u.attack)} · DEF ${heroNumber(u.defense)} · ${u.assignment==null?'Frei':u.role.label}'),
+          secondary:SizedBox(width:58,height:68,child:HeroArt(game:g,kind:u.kind)),title:Text(u.kind.title),
+          subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Level ${u.level} · ${u.assignment==null?'Frei':u.role.label}'),HeroStats(attack:u.attack,defense:u.defense)]),
         )),
         if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!,key:const ValueKey('reinforcementStatus'))),
       ])),
       Padding(padding:const EdgeInsets.all(12),child:SizedBox(width:double.infinity,child:FilledButton(
         key:const ValueKey('sendReinforcement'),
         onPressed:!sending&&selected.isNotEmpty&&chosen.length==selected.length&&selected.length<=free?send:null,
-        child:const Text('Verstärkung entsenden'),
+        child:Text(selected.isEmpty?'Helden auswählen':'${selected.length} Helden entsenden · kostenlos'),
       ))),
     ])));
   }
@@ -512,30 +583,24 @@ class _ArmyComposerState extends State<ArmyComposer>{
           Wrap(spacing:6,children:[for(final a in g.heroes.armies)ActionChip(label:Text(a.name),onPressed:()=>load(a))]),
         ],
         TextField(key:const ValueKey('armyName'),controller:name,maxLength:32,decoration:const InputDecoration(labelText:'Name der Armeevorlage')),
-        Text('Ausgangsgrundstück',style:Theme.of(context).textTheme.titleMedium),
-        Wrap(spacing:6,children:[
-          for(final id in sources)ChoiceChip(
-            key:ValueKey('armySource-${id??"free"}'),
-            label:Text(id==null?'Freie Sammlung':g.canManageStation(id)?stationLabel(g,id):'Stützpunkt nicht verfügbar'),
-            selected:id==source,onSelected:id!=null&&!g.canManageStation(id)?null:(_)=>setState((){
-              source=id;final allowed=g.heroesForArmySource(id).map((u)=>u.id).toSet();selected.retainAll(allowed);error=null;
-            })),
-        ]),
-        const Text('Freie Helden und Reserven des gewählten Stützpunkts sind einsetzbar. Verteidiger und Reserven anderer Gebiete bleiben zurück.',style:TextStyle(fontSize:12)),
-        const SizedBox(height:8),
+        PlotPicker(game:g,label:'Ausgangsgrundstück',value:source,plots:sources.whereType<String>().where(g.canManageStation).toList(),allowFree:true,
+          onChanged:(id)=>setState((){
+            source=id;final allowed=g.heroesForArmySource(id).map((u)=>u.id).toSet();selected.retainAll(allowed);error=null;
+          })),
         Text('${ready.length}/${selected.length} einsatzbereit · ${selected.length}/$heroAttackSlots ausgewählt',key:const ValueKey('armyCount')),
-        Text('${heroNumber(battle.attack)} ATK${attacking?' · ${heroNumber(battle.defense)} gegnerische DEF':''}',style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
         if(attacking)...[
-          Text('Kosten $fee G${diamonds>0?' + $diamonds D':''}'),
-          if(valid)Text(battle.attackerWins?'Prognose: Sieg':'Prognose: Niederlage (Gleichstand gewinnt Verteidigung)'),
-        ],
+          PowerComparison(battle:battle,attackCount:ready.length,defenseCount:g.heroDefenders(widget.target!).length,
+            attackTitle:'Dein Angriff',defenseTitle:'Gegnerische Verteidigung',showOutcome:valid,
+            breakdown:explainHeroBattle(ready,g.heroDefenders(widget.target!),level)),
+          Text('Angriffskosten: $fee Gold${diamonds>0?' + $diamonds Diamanten':''}'),
+        ]else HeroStats(attack:battle.attack,defense:calculateHeroBattle([],ready,1).defense),
         if(ready.length!=selected.length)const Text('Nicht alle gespeicherten Helden sind verfügbar. Entferne nicht verfügbare Karten oder wähle passende Ersatzhelden.',style:TextStyle(color:Colors.orange)),
         Wrap(spacing:8,children:[
           TextButton(onPressed:()=>setState(()=>selected.clear()),child:const Text('Leeren')),
           TextButton(onPressed:()=>setState((){
             final sorted=[...eligible]..sort((a,b)=>b.attack.compareTo(a.attack));
             selected=sorted.take(heroAttackSlots).map((u)=>u.id).toSet();
-          }),child:const Text('Stärkste wählen')),
+          }),child:const Text('Höchste Angriffswerte')),
           if(ready.length!=selected.length)TextButton(onPressed:()=>setState(()=>selected=ready.map((u)=>u.id).toSet()),child:const Text('Nicht verfügbare entfernen')),
         ]),
         if(eligible.isEmpty)const Text('Keine verfügbaren Helden an diesem Ausgangspunkt.'),
@@ -547,7 +612,7 @@ class _ArmyComposerState extends State<ArmyComposer>{
           }),
           secondary:SizedBox(width:42,height:56,child:HeroArt(game:g,kind:u.kind)),
           title:Text(u.kind.title),
-          subtitle:Text('ATK ${heroNumber(u.attack)} · Lv ${u.level} · ${u.assignment==null?'Frei':'Reserve'}'),
+          subtitle:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('Level ${u.level} · ${u.assignment==null?'Frei':'Reserve'}'),HeroStats(attack:u.attack,defense:u.defense)]),
         )),
         if(attacking)...[
           const Divider(),Text('Gegnerische Formation',style:Theme.of(context).textTheme.titleMedium),
@@ -558,7 +623,7 @@ class _ArmyComposerState extends State<ArmyComposer>{
       Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(attacking)OutlinedButton(onPressed:valid&&g.heroes.armies.length<maxArmyTemplates?saveTemplate:null,child:const Text('Als Vorlage speichern')),
         FilledButton(key:const ValueKey('saveArmy'),onPressed:!valid?null:attacking?(g.gold>=fee&&g.diamonds>=diamonds?()=>Navigator.pop(context,plan):null):saveTemplate,
-          child:Text(attacking?'Angriff bestätigen · $fee G':'Armee speichern')),
+          child:Text(attacking?(battle.attackerWins?'Angriff bestätigen · $fee G':'Trotz Niederlageprognose · $fee G'):'Armee speichern')),
       ])),
     ])));
   }
@@ -575,7 +640,6 @@ Future<Set<int>?> showCardSelection(BuildContext context,Game g,{String? cell,bo
   return showModalBottomSheet<Set<int>>(context:context,isScrollControlled:true,builder:(c)=>StatefulBuilder(builder:(c,update){
     final chosen=eligible.where((u)=>selected.contains(u.id)).toList();
     final battle=defending?calculateHeroBattle(opponent,chosen,g.cell(cell!).level):calculateHeroBattle(chosen,opponent,practice?1:g.cell(cell!).level);
-    final favorable=defending?!battle.attackerWins:battle.attackerWins;
     final fee=practice||defending?0:remote?Rules.remoteCosts[g.cell(cell!).level-1]:Rules.localCost;
     final diamonds=remote&&!practice&&!defending?g.remoteDiamondCost:0;
     return SafeArea(child:FractionallySizedBox(heightFactor:.94,child:Column(children:[
@@ -583,8 +647,7 @@ Future<Set<int>?> showCardSelection(BuildContext context,Game g,{String? cell,bo
       Padding(padding:const EdgeInsets.fromLTRB(2,12,2,6),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[Expanded(child:Text(practice?'Übungskampf':defending?'Garnison zusammenstellen':'Angriffskarten wählen',style:Theme.of(c).textTheme.titleLarge)),IconButton(onPressed:()=>Navigator.pop(c),icon:const Icon(Icons.close))]),
         Text('${selected.length}/$maxSlots Karten · ${opponent.length} gegnerische Kämpfer'),
-        Row(children:[Expanded(child:Text('ATK ${heroNumber(battle.attack)}',style:const TextStyle(color:Color(0xffe17d68),fontWeight:FontWeight.bold,fontSize:20))),Expanded(child:Text('DEF ${heroNumber(battle.defense)}',textAlign:TextAlign.end,style:const TextStyle(color:Color(0xff72b1e8),fontWeight:FontWeight.bold,fontSize:20)))]),
-        if(chosen.isNotEmpty)Text(favorable?'Deine Formation gewinnt nach aktueller Berechnung.':'Deine Formation würde verlieren.',style:TextStyle(color:favorable?Colors.green:Colors.redAccent,fontWeight:FontWeight.bold)),
+        PowerComparison(battle:battle,attackCount:defending?opponent.length:chosen.length,defenseCount:defending?chosen.length:opponent.length,playerAttacks:!defending,showOutcome:chosen.isNotEmpty),
         if(!practice&&!defending)Text('Kosten $fee G${diamonds>0?' + $diamonds Diamanten':''} · Sieg: Gebiet +25 G +25 XP · Niederlage: Kosten verloren'),
         if(defending)const Text('Verteidiger können nicht gleichzeitig angreifen.'),
         if(!defending&&!practice)const Text('Freie Helden und Angriffsreserven sind einsetzbar. Verteidiger bleiben auf ihrem Grundstück.'),

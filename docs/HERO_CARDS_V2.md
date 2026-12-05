@@ -51,3 +51,7 @@ Heldenkarten → Verstärken or own plot → Verstärken lets players choose tar
 ## v0.8.18 preparation
 
 Separate Supabase staging migration and PostgreSQL CI added. Android remains local; see backend/README.md. Fix hospital UI test scroll settling without disabling assertions.
+
+## v0.8.18 — Local military UX refresh (separate from online staging)
+
+Compact searchable source/target selectors replace expanding plot-chip lists. Own plot names (max 32 chars) persist, clear on ownership transfer; IDs remain in details. Reinforcement preview shows exact whole-garrison before/after defense and reserve power, including non-stacking commander bonus. Shared comparison widget explains strength share (not probability), relative player margin, deterministic tie rule and exact calculation components (base, counters, commander, buildings). Both attack selection and replay use the same calculation engine. The battlefield uses larger active view, compact result view, procedural layered terrain/wall/flags/shadows, and existing original sprites. Results show real costs, net gold, wounds, XP and conquest protection. Roboto requested in app theme; device fallback applies. Online staging is not activated. Existing combat rules and six-hero limit retained.

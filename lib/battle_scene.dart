@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'heroes.dart';
+import 'military_ui.dart';
 
 String battleValue(double n)=>n.toStringAsFixed(n==n.roundToDouble()?0:2);
 
@@ -42,16 +43,12 @@ class _BattleSceneState extends State<BattleScene> with SingleTickerProviderStat
         return ListView(controller:scroll,padding:const EdgeInsets.all(12),children:[
           Center(child:Text(phase.toUpperCase(),key:const ValueKey('battlePhase'),style:const TextStyle(color:Color(0xffe5cb8a),fontWeight:FontWeight.bold,letterSpacing:2))),
           const SizedBox(height:8),
-          Row(children:[
-            Expanded(child:PowerReadout(title:r.playerAttacks?'DEINE ARMEE':r.opponent,amount:r.result.attack,progress:(t*4).clamp(0.0,1.0).toDouble(),maximum:math.max(1.0,math.max(r.result.attack,r.result.defense)),color:const Color(0xffefad8e),suffix:'ATK')),
-            const SizedBox(width:12),
-            const Text('VS',style:TextStyle(color:Color(0xffe5cb8a),fontWeight:FontWeight.bold)),
-            const SizedBox(width:12),
-            Expanded(child:PowerReadout(title:r.playerAttacks?r.opponent:'DEINE GARNISON',amount:r.result.defense,progress:(t*4).clamp(0.0,1.0).toDouble(),maximum:math.max(1.0,math.max(r.result.attack,r.result.defense)),color:const Color(0xff9bd1ff),suffix:'DEF')),
-          ]),
-          const SizedBox(height:8),
+          PowerComparison(battle:r.result,attackCount:r.attackers.length,defenseCount:r.defenders.length,
+            playerAttacks:r.playerAttacks,attackTitle:r.playerAttacks?'Dein Angriff':r.opponent,
+            defenseTitle:r.playerAttacks?r.opponent:'Deine Verteidigung',showOutcome:finished,forceDark:true,
+            progress:(t*4).clamp(0.0,1.0).toDouble(),breakdown:finished?r.breakdown:null),          const SizedBox(height:8),
           LayoutBuilder(builder:(context,box){
-            final height=(box.maxWidth*.82).clamp(230.0,390.0).toDouble();
+            final height=(box.maxWidth*(finished ? .50 : 1.08)).clamp(finished?160.0:280.0,finished?250.0:460.0).toDouble();
             return SizedBox(height:height,child:BattleField(replay:r,t:t));
           }),
           const SizedBox(height:8),
@@ -64,7 +61,7 @@ class _BattleSceneState extends State<BattleScene> with SingleTickerProviderStat
             Row(children:[
               Expanded(child:OutlinedButton.icon(key:const ValueKey('replayBattle'),onPressed:replay,icon:const Icon(Icons.replay),label:const Text('Wiederholen'),style:OutlinedButton.styleFrom(foregroundColor:const Color(0xffe5cb8a)))),
               const SizedBox(width:8),
-              Expanded(child:FilledButton(key:const ValueKey('closeBattle'),onPressed:()=>Navigator.pop(context),child:const Text('Weiter'))),
+              Expanded(child:FilledButton(key:const ValueKey('closeBattle'),onPressed:()=>Navigator.pop(context),child:Text(r.practice?'Zur Übung':'Zurück'))),
             ]),
           ],
         ]);
@@ -144,7 +141,7 @@ class BattleSprite extends StatelessWidget{
     final injured=u.wounded&&t>=.80;
     final asset='assets/game/hero_${u.kind.classId}.webp';
     return Semantics(label:'${u.kind.title}, Level ${u.level}${injured?', verwundet':''}',child:Stack(alignment:Alignment.bottomCenter,children:[
-      Positioned(bottom:1,child:Container(width:pose.size*.70,height:pose.size*.13,decoration:BoxDecoration(color:const Color(0x99101a15),borderRadius:BorderRadius.circular(30),border:Border.all(color:pose.left?const Color(0xffe7a884):const Color(0xff90c7ef),width:1)))),
+      Positioned(bottom:1,child:Container(width:pose.size*.70,height:pose.size*.13,decoration:BoxDecoration(color:const Color(0x99101a15),borderRadius:BorderRadius.circular(30),boxShadow:const [BoxShadow(color:Colors.black38,blurRadius:7,spreadRadius:2)],border:Border.all(color:pose.left?const Color(0xffe7a884):const Color(0xff90c7ef),width:1)))),
       Positioned.fill(bottom:3,child:Opacity(opacity:injured ? .46 : 1,child:Transform.rotate(angle:injured ? (pose.left ? -.16 : .16) : 0,
         child:Image.asset(asset,fit:BoxFit.contain,alignment:Alignment.bottomCenter,errorBuilder:(_,__,___)=>Icon(Icons.shield,color:pose.left?Colors.orangeAccent:Colors.lightBlueAccent))))),
       if(injured)const Positioned(top:0,right:0,child:Icon(Icons.local_hospital,color:Color(0xffffb9a8),size:15)),
@@ -157,12 +154,27 @@ class _TerrainPainter extends CustomPainter{
     c.drawRect(rect,Paint()..shader=const LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xff233d39),Color(0xff52715a),Color(0xff24372a)]).createShader(rect));
     final hill=Path()..moveTo(0,s.height*.31)..lineTo(s.width*.17,s.height*.13)..lineTo(s.width*.32,s.height*.30)..lineTo(s.width*.53,s.height*.10)..lineTo(s.width*.76,s.height*.26)..lineTo(s.width,s.height*.15)..lineTo(s.width,s.height*.40)..lineTo(0,s.height*.40)..close();
     c.drawPath(hill,Paint()..color=const Color(0xff3c5548));
-    c.drawOval(Rect.fromCenter(center:Offset(s.width*.50,s.height*.68),width:s.width*.94,height:s.height*.61),Paint()..color=const Color(0xff5a6144));
-    for(var i=0;i<34;i++){
-      final x=((i*71+19)%103)/103*s.width,y=(.42+((i*43)%53)/100)*s.height;
-      c.drawLine(Offset(x,y),Offset(x+4,y-3),Paint()..color=const Color(0x445f8f67)..strokeWidth=1);
+    // Layered landscape, an irregular dirt road, weathered stone wall and seeded grass.
+    final road=Path()..moveTo(s.width*.35,s.height*.35)..cubicTo(s.width*.47,s.height*.50,s.width*.25,s.height*.72,s.width*.08,s.height)
+      ..lineTo(s.width*.90,s.height)..cubicTo(s.width*.65,s.height*.75,s.width*.60,s.height*.50,s.width*.65,s.height*.35)..close();
+    c.drawPath(road,Paint()..shader=LinearGradient(colors:const [Color(0xff76775a),Color(0xff51563d)],begin:Alignment.topCenter,end:Alignment.bottomCenter).createShader(rect));
+    final wallY=s.height*.30;
+    for(var i=0;i<12;i++){
+      final x=s.width*i/12,w=s.width/12;
+      c.drawRect(Rect.fromLTWH(x,wallY,w-1,s.height*.075),Paint()..color=Color.lerp(const Color(0xff4b564a),const Color(0xff899080),(i%3)*.25)!);
+      if(i%2==0)c.drawRect(Rect.fromLTWH(x,wallY-s.height*.025,w*.72,s.height*.035),Paint()..color=const Color(0xff788072));
+      c.drawLine(Offset(x,wallY+s.height*.04),Offset(x+w,wallY+s.height*.04),Paint()..color=const Color(0xff414c40));
     }
-    c.drawLine(Offset(s.width*.5,s.height*.32),Offset(s.width*.5,s.height*.94),Paint()..color=const Color(0x448d9573)..strokeWidth=1);
+    for(final x in [s.width*.08,s.width*.92]){
+      c.drawLine(Offset(x,wallY),Offset(x,wallY-s.height*.16),Paint()..color=const Color(0xffb9a383)..strokeWidth=2);
+      final flag=Path()..moveTo(x,wallY-s.height*.16)..lineTo(x+s.width*.075,wallY-s.height*.13)..lineTo(x,wallY-s.height*.095)..close();
+      c.drawPath(flag,Paint()..color=x<s.width*.5?const Color(0xffa96143):const Color(0xff537d94));
+    }
+    for(var i=0;i<160;i++){
+      final x=((i*71+19)%103)/103*s.width,y=(.42+((i*43)%53)/100)*s.height;
+      if(road.contains(Offset(x,y))){c.drawOval(Rect.fromLTWH(x,y,2+(i%3),1.2),Paint()..color=const Color(0x446a5740));}else{c.drawLine(Offset(x,y),Offset(x+3,y-4),Paint()..color=const Color(0x887e9a65)..strokeWidth=1);}
+    }
+
   }
   @override bool shouldRepaint(covariant _TerrainPainter old)=>false;
 }
@@ -240,12 +252,21 @@ class BattleResultPanel extends StatelessWidget{
       Row(children:[Icon(r.won?Icons.emoji_events:Icons.shield_outlined,color:color),const SizedBox(width:8),Expanded(child:Text(r.won?'Sieg!':'Niederlage',style:TextStyle(color:color,fontSize:24,fontWeight:FontWeight.bold)))]),
       Text(r.outcome,style:const TextStyle(color:Colors.white)),
       const Divider(color:Colors.white24),
-      line('Angriffskraft',battleValue(r.result.attack)),
-      line('Verteidigungskraft',battleValue(r.result.defense)),
-      line('Kosten','${r.cost} G / ${r.diamonds} D'),
-      line('Siegprämie','+${r.reward} G'),
-      line('Sieg-XP','+${r.xp}'),
-      line('Eigene Verwundete','${r.wounded}/${(r.playerAttacks?r.attackers:r.defenders).length}'),
+      Wrap(spacing:8,runSpacing:8,children:[
+        ResultMetric(icon:Icons.favorite_outline,label:'Unverletzt',value:'${(r.playerAttacks?r.attackers:r.defenders).length-r.wounded}/${(r.playerAttacks?r.attackers:r.defenders).length}'),
+        ResultMetric(icon:Icons.star_outline,label:'Erfahrung',value:'+${r.xp} XP'),
+        if(r.buildingLevelAfter!=null)...[
+          ResultMetric(icon:Icons.fort,label:'Erobert',value:'Gebäude L${r.buildingLevelAfter}'),
+          const ResultMetric(icon:Icons.shield_outlined,label:'Gebietsschutz',value:'24 Std.'),
+        ],
+      ]),
+      const Divider(color:Colors.white24),
+      const Text('Finanzielle Abrechnung',style:TextStyle(color:Colors.white,fontWeight:FontWeight.bold)),
+      line('Angriffskosten','${r.cost} Gold'),
+      if(r.diamonds>0)line('Diamanten','${r.diamonds}'),
+      line('Siegprämie','+${r.reward} Gold'),
+      line('Nettoausgaben','${r.cost-r.reward} Gold'),
+      line('Eigene Verwundete','${r.wounded}'),
       if(r.practice)const Text('Übung: keine Kosten, Verletzungen oder Besitzänderungen.',style:TextStyle(color:Colors.white70)),
       if(r.result.attack==r.result.defense)const Text('Gleichstand: Die Verteidigung gewinnt.',style:TextStyle(color:Colors.white70)),
     ]));

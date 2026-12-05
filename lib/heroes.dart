@@ -75,16 +75,18 @@ class BattleReplay {
   final bool playerAttacks,practice;
   final String opponent,outcome,report;
   final int cost,diamonds,reward,xp;
+  final int? buildingLevelAfter;
+  final HeroPowerBreakdown? breakdown;
   BattleReplay({required Iterable<BattleFigure> attackers,required Iterable<BattleFigure> defenders,
     required this.result,required this.playerAttacks,required this.opponent,required this.outcome,
-    required this.report,this.cost=0,this.diamonds=0,this.reward=0,this.xp=0,this.practice=false})
+    required this.report,this.cost=0,this.diamonds=0,this.reward=0,this.xp=0,this.practice=false,this.buildingLevelAfter,this.breakdown})
     :attackers=List.unmodifiable(attackers),defenders=List.unmodifiable(defenders);
   bool get won=>playerAttacks?result.attackerWins:!result.attackerWins;
   int get wounded=>(playerAttacks?attackers:defenders).where((u)=>u.wounded).length;
   factory BattleReplay.training(List<HeroUnit> attackers,List<HeroUnit> defenders,HeroBattle result)=>
     BattleReplay(attackers:attackers.map((u)=>BattleFigure.fromUnit(u)),
       defenders:defenders.map((u)=>BattleFigure.fromUnit(u)),result:result,playerAttacks:true,
-      opponent:'Atlas',outcome:'Übung beendet · kein Gebietswechsel',report:'Kostenloser Übungskampf. Keine Änderungen am Spielstand.',practice:true);
+      opponent:'Atlas',outcome:'Übung beendet · kein Gebietswechsel',breakdown:explainHeroBattle(attackers,defenders,1),report:'Kostenloser Übungskampf. Keine Änderungen am Spielstand.',practice:true);
 }
 int heroCapacity(int buildingLevel)=>[3,5,8,12,16,20][buildingLevel.clamp(1,6).toInt()-1];
 const heroAttackSlots=6;
@@ -99,7 +101,15 @@ String heroRecoveryLabel(int milliseconds){
   return hours>0?'${hours}h ${minutes.toString().padLeft(2,'0')}m ${s}s':'${minutes}m ${s}s';
 }
 const heroAttackAssignment='attack';
-HeroBattle calculateHeroBattle(List<HeroUnit> attackers,List<HeroUnit> defenders,int buildingLevel) {
+class HeroPowerBreakdown {
+  final double baseAttack,baseDefense,counterAttack,counterDefense,commanderAttack,commanderDefense,fortDefense;
+  final HeroBattle battle;
+  const HeroPowerBreakdown(this.baseAttack,this.baseDefense,this.counterAttack,this.counterDefense,
+    this.commanderAttack,this.commanderDefense,this.fortDefense,this.battle);
+}
+HeroBattle calculateHeroBattle(List<HeroUnit> attackers,List<HeroUnit> defenders,int buildingLevel) =>
+  explainHeroBattle(attackers,defenders,buildingLevel).battle;
+HeroPowerBreakdown explainHeroBattle(List<HeroUnit> attackers,List<HeroUnit> defenders,int buildingLevel) {
   double share(List<HeroUnit> army,String kind)=>army.isEmpty?0.0:army.where((u)=>u.classId==kind).length/army.length;
   double a=0,d=0;
   for(final u in attackers) {
@@ -114,11 +124,16 @@ HeroBattle calculateHeroBattle(List<HeroUnit> attackers,List<HeroUnit> defenders
   for(final u in defenders) {
     d+=u.defense*(1+(u.classId=='guard' ? .25*share(attackers,'rider'):0.0));
   }
+  final ba=attackers.fold<double>(0,(s,u)=>s+u.attack),bd=defenders.fold<double>(0,(s,u)=>s+u.defense);
+  final ca=a-ba,cd=d-bd;
+  final beforeCommanderA=a,beforeCommanderD=d;
   if(attackers.any((u)=>u.classId=='commander'))a*=1.1;
   if(defenders.any((u)=>u.classId=='commander'))d*=1.1;
+  final commanderA=a-beforeCommanderA,commanderD=d-beforeCommanderD;
+  final beforeFort=d;
   final fort=[0.0,.05,.10,.20,.30,.40][buildingLevel.clamp(1,6).toInt()-1];
   d*=1+fort*(attackers.any((u)=>u.classId=='mage') ? .5:1);
-  return HeroBattle((a*100).round()/100,(d*100).round()/100);
+  return HeroPowerBreakdown(ba,bd,ca,cd,commanderA,commanderD,d-beforeFort,HeroBattle((a*100).round()/100,(d*100).round()/100));
 }
 List<HeroUnit> heroBotArmy(String owner,int level,{required bool attack}) {
   final patterns=attack

@@ -370,7 +370,9 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
   void ownDetails(String id){
     final t=game.cell(id);
     showModalBottomSheet<void>(context:context,isScrollControlled:true,builder:(c)=>StatefulBuilder(builder:(c,refresh)=>SafeArea(child:SingleChildScrollView(padding:const EdgeInsets.all(20),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Center(child:building(t,size:150,id:id)),Text(Rules.buildings[t.level-1],style:Theme.of(c).textTheme.headlineSmall),Text('Level ${t.level}'),
+      Center(child:building(t,size:150,id:id)),Text(stationLabel(game,id),style:Theme.of(c).textTheme.headlineSmall),Text('${Rules.buildings[t.level-1]} · Level ${t.level}'),
+      Text('Grundstück-ID: $id',style:Theme.of(c).textTheme.bodySmall),
+      OutlinedButton.icon(onPressed:game.canManageStation(id)?()async{await renameMilitaryPlot(c,game,id,widget.changed);if(c.mounted)refresh((){});}:null,icon:const Icon(Icons.edit_outlined),label:const Text('Grundstück benennen')),
       const Divider(),Text('Standortzone: ${t.zone} (Offline-Schätzung)'),Text('Bodenwert: ${t.landValue} Gold'),Text('Grundstückswert: ${t.value} Gold'),Text('Bisherige Bauinvestitionen: ${t.investment} Gold'),Text('Einkommen: ${t.income.toStringAsFixed(2)} Gold/h'),Text('Miete: ${t.rent} Gold pro Besuch'),Text('Bisherige Mieteinnahmen: ${t.rentReceived} Gold'),Text('Mindestverkaufspreis: ${t.minimumPrice} Gold'),
       if(t.level<6&&restriction(id)==null)...[const SizedBox(height:10),Text('Nächste Stufe: ${Rules.buildings[t.level]}'),FilledButton(onPressed:game.busy(id)?null:() async{final cost=Rules.upgrades[t.level-1];if(game.gold<cost){await openGoldStore(c,game,widget.changed,requiredGold:cost);if(c.mounted)refresh((){});return;}if(game.upgrade(id))feedback();widget.changed();refresh((){});},child:Text('Ausbauen · ${Rules.upgrades[t.level-1]} Gold'))],
       const SizedBox(height:10),OutlinedButton(onPressed:(){Navigator.pop(c);showPlotDesigns(context,game,id,widget.changed);},child:const Text('Design ändern'))
