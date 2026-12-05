@@ -87,4 +87,28 @@ void main(){
   expect(loaded.marches.single.progress(time),closeTo(.5,.0001));
   expect(loaded.availableHeroes,isEmpty);
  });
+ test('friendly challenge rewards only once, never changes hero or plot state',(){
+  final g=Game.newCampaign(clock:()=>t)..seed('home',owner:'me');
+  final mage=g.heroes.add('mage_mythic')..level=10;
+  final initialGold=g.gold,initialXp=g.xp;
+  final r=g.friendlyChallenge('Atlas',{mage.id})!;
+  expect(r.won,true);expect(r.xp,10);expect(g.xp,initialXp+10);
+  expect(g.gold,initialGold);expect(mage.readyAt,0);expect(mage.assignment,isNull);
+  expect(g.cell('home').owner,'me');
+  expect(g.friendlyChallenge('Atlas',{mage.id})!.xp,0);
+  final loaded=Game.fromJson(g.toJson(),clock:()=>t);
+  expect(loaded.friendlyChallenge('Atlas',{mage.id})!.xp,0);
+  expect(loaded.saveHeroStationing('home',{mage.id:HeroRole.defense}),true);
+  expect(loaded.friendlyChallenge('Atlas',{mage.id}),isNull);
+ });
+ test('incoming raid and sabotage keep ownership',(){
+  var time=t;final g=Game.newCampaign(clock:()=>time)..seed('home',owner:'me');
+  expect(g.announceBotSiege('home',type:CampaignAttack.raid),true);
+  time+=12*Rules.hourMs;g.tick();expect(g.cell('home').owner,'me');
+  expect(g.lastHeroReplay!.outcome,contains('Überfall'));
+  time+=Rules.dayMs;g.tick();
+  expect(g.announceBotSiege('home',type:CampaignAttack.sabotage),true);
+  time+=12*Rules.hourMs;g.tick();expect(g.cell('home').owner,'me');
+  expect(g.cell('home').sabotageUntil,time+12*Rules.hourMs);
+ });
 }

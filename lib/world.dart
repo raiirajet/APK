@@ -371,8 +371,11 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
   Future<void> chooseBotAttack(String id)=>runAction(() async {
     if(!checkArea(id)||!checkMotion())return;
     if(game.strategic){
-      final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Bot-Belagerung testen'),content:const Text('Atlas kündigt einen Angriff an. Du hast 24 Stunden, um deine Verteidigung vorzubereiten. Das Gebiet kann nach Fristablauf verloren gehen.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Abbrechen')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Ankündigen'))]));
-      if(ok==true&&mounted&&checkArea(id)){final started=game.announceBotSiege(id);widget.changed();message(started?'Belagerung angekündigt · 24 Std.':'Gebiet geschützt oder Angriff läuft.');}return;
+      final type=await showDialog<CampaignAttack>(context:context,builder:(c)=>SimpleDialog(title:const Text('Atlas-Angriff simulieren'),children:[
+        for(final type in CampaignAttack.values)SimpleDialogOption(onPressed:()=>Navigator.pop(c,type),child:Text('${type.label} · ${type.hours} Std.')),
+        const Padding(padding:EdgeInsets.all(12),child:Text('Belagerung kann Besitz kosten. Überfall kann Gold kosten. Sabotage halbiert passives Einkommen.')),
+      ]));
+      if(type!=null&&mounted&&checkArea(id)&&checkMotion()){final started=game.announceBotSiege(id,type:type);widget.changed();message(started?'${type.label} angekündigt · ${type.hours} Std.':'Gebiet geschützt oder Angriff läuft.');}return;
     }
     final preview=game.heroDefensePreview(id);
     final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Bot-Verteidigung testen'),content:Text('Atlas: ${heroNumber(preview.attack)} ATK · Deine Garnison: ${heroNumber(preview.defense)} DEF. Achtung: Bei Niederlage geht das Gebiet wirklich verloren.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Abbrechen')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Kampf starten'))]));

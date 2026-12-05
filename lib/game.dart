@@ -150,7 +150,7 @@ class Game {
   bool strategic=false,starterPlotClaimed=false;
   bool campaignDemo=false;
   final campaignRewards=<String>{};
-  String marketDay='';
+  String marketDay='',challengeDay='';
   final recruits=<RecruitOrder>[];
   final sieges=<SiegeOrder>[];
   final marches=<MarchOrder>[];
@@ -194,6 +194,20 @@ class Game {
     tick();if(!canBuyMarket(id))return false;
     final k=heroKind(id)!;record(-marketPrice(k),'heroMarket',k.name);marketDay=currentMarketDay;
     recruits.add(RecruitOrder(nextCampaignId++,id,now+recruitMinutes(k)*60000));return true;
+  }
+  List<HeroUnit> challengeOpponent(String rival)=>bots.containsKey(rival)?heroBotArmy(rival,1,attack:false).take(2).toList():[];
+  BattleReplay? friendlyChallenge(String rival,Set<int> ids){
+    tick();
+    if(!strategic||!canPlay||!bots.containsKey(rival)||ids.isEmpty||ids.length>heroAttackSlots)return null;
+    final a=availableHeroes.where((u)=>ids.contains(u.id)).toList(),d=challengeOpponent(rival);
+    if(a.length!=ids.length||d.isEmpty)return null;
+    final breakdown=explainHeroBattle(a,d,1),result=breakdown.battle;
+    final reward=result.attackerWins&&challengeDay!=currentMarketDay?10:0;
+    if(reward>0){challengeDay=currentMarketDay;event('friendlyChallenge',reward);}
+    return BattleReplay(attackers:a.map((u)=>BattleFigure.fromUnit(u)),defenders:d.map((u)=>BattleFigure.fromUnit(u)),
+      result:result,playerAttacks:true,opponent:rival,outcome:'Freundschaftskampf · kein Besitzwechsel',
+      report:'Simulierter Freundschaftskampf gegen $rival · +$reward XP · keine Verletzungen oder Kosten',
+      xp:reward,practice:true,breakdown:breakdown);
   }
   bool heroCommitted(int id)=>sieges.any((s)=>s.attacker=='me'&&s.units.contains(id))||marches.any((m)=>m.units.contains(id));
   String heroStatus(HeroUnit u)=>!u.ready(now)?'Lazarett':marches.any((m)=>m.units.contains(u.id))?'Unterwegs':heroCommitted(u.id)?'Im Angriff':u.assignment==null?'Frei':u.role.label;
@@ -310,7 +324,7 @@ class Game {
       }else if(s.type==CampaignAttack.sabotage){t.sabotageUntil=s.deadline+12*Rules.hourMs;}
     }
     t.protectedUntil=max(t.protectedUntil,s.deadline+Rules.dayMs);
-    if(won){wins++;event('win',25,at:s.deadline);}else{losses++;}
+    if(won){wins++;event('win',25,at:s.deadline);if(DateTime.fromMillisecondsSinceEpoch(s.deadline,isUtc:true).toIso8601String().substring(0,10)==day)mission('win');}else{losses++;}
     syncHeroCards(at:s.deadline);
     final outcome=s.type==CampaignAttack.siege?(result.attackerWins?'Gebiet erobert':'Gebiet gehalten'):s.type==CampaignAttack.raid?(result.attackerWins?'Überfall: $loot Gold Beute':'Überfall abgewehrt'):result.attackerWins?'Einkommen 12 Stunden reduziert':'Sabotage abgewehrt';
     final report='${won?'Sieg':'Niederlage'} · ${s.type.label} · $outcome · Angriff ${result.attack} / Verteidigung ${result.defense} · Verwundete $injured/${mine.length}';
@@ -656,10 +670,10 @@ class Game {
       if(won){wins++;event('win',25,at:at);if(DateTime.fromMillisecondsSinceEpoch(at,isUtc:true).toIso8601String().substring(0,10)==day)mission('win');}else{losses++;}
       notice(won?'Eroberungsduell gewonnen.':'Eroberungsduell verloren.');
     }
-    duels.remove(d);syncHeroCards();
+    duels.remove(d);syncHeroCards(at:at);
   }
   void seed(String id,{String owner='Atlas',int level=1}){if(!plotBlocked(id)&&cell(id).owner.isEmpty){territories[id]=Territory(owner:owner,level:level.clamp(1,6).toInt(),landValue:plotZones.containsKey(id)?plotPrice(id):Rules.baseValue,zone:plotZone(id));}}
-  Map<String,dynamic> toJson()=>{'schema':6,'strategic':strategic,'campaignRewards':campaignRewards.toList(),'marketDay':marketDay,'starterPlotClaimed':starterPlotClaimed,'nextCampaignId':nextCampaignId,'recruits':recruits.map((r)=>r.toJson()).toList(),'sieges':sieges.map((s)=>s.toJson()).toList(),'marches':marches.map((m)=>m.toJson()).toList(),'heroes':heroes.toJson(),'accountRequired':accountRequired,'accountVerified':accountVerified,'signedIn':signedIn,'accountEmail':accountEmail,'accountSalt':accountSalt,'accountDigest':accountDigest,'tutorialRevision':tutorialRevision,'sound':sound,'vibration':vibration,'activity':activity.map((a)=>a.toJson()).toList(),'friends':friends.toList(),'weeklyClaimed':weeklyClaimed.toList(),'blockedPlots':blockedPlots.toList(),'plotZones':Map.fromEntries(plotZones.entries.where((e)=>territories.containsKey(e.key))),'gold':gold,'diamonds':diamonds,'xp':xp,'wins':wins,'losses':losses,'offset':offset,'day':day,'nickname':nickname,'country':country,'frame':frame,'territorySkin':territorySkin,'avatarPhoto':avatarPhoto,'tutorialSeen':tutorialSeen,'demoSeeded':demoSeeded,'playerId':playerId,'joined':joined,'remoteCount':remoteCount,'freePlotCount':freePlotCount,'dark':dark,'language':language,'lastAccrual':lastAccrual,'remainder':remainder,'rentTotal':rentTotal,'defenseProfile':defenseProfile?.toJson(),'territories':territories.map((k,v)=>MapEntry(k,v.toJson())),'duels':duels.map((v)=>v.toJson()).toList(),'offers':offers.map((v)=>v.toJson()).toList(),'history':history.map((v)=>v.toJson()).toList(),'notices':notices,'bots':bots,'cooldown':cooldown,'rentCooldown':rentCooldown,'inventory':inventory.toList(),'ownedSkins':ownedSkins.toList(),'visited':visited.toList(),'missions':missions.toList(),'achievements':achievements.toList(),'ownedExtras':ownedExtras.toList(),'equippedExtras':equippedExtras};
+  Map<String,dynamic> toJson()=>{'schema':6,'strategic':strategic,'campaignRewards':campaignRewards.toList(),'marketDay':marketDay,'challengeDay':challengeDay,'starterPlotClaimed':starterPlotClaimed,'nextCampaignId':nextCampaignId,'recruits':recruits.map((r)=>r.toJson()).toList(),'sieges':sieges.map((s)=>s.toJson()).toList(),'marches':marches.map((m)=>m.toJson()).toList(),'heroes':heroes.toJson(),'accountRequired':accountRequired,'accountVerified':accountVerified,'signedIn':signedIn,'accountEmail':accountEmail,'accountSalt':accountSalt,'accountDigest':accountDigest,'tutorialRevision':tutorialRevision,'sound':sound,'vibration':vibration,'activity':activity.map((a)=>a.toJson()).toList(),'friends':friends.toList(),'weeklyClaimed':weeklyClaimed.toList(),'blockedPlots':blockedPlots.toList(),'plotZones':Map.fromEntries(plotZones.entries.where((e)=>territories.containsKey(e.key))),'gold':gold,'diamonds':diamonds,'xp':xp,'wins':wins,'losses':losses,'offset':offset,'day':day,'nickname':nickname,'country':country,'frame':frame,'territorySkin':territorySkin,'avatarPhoto':avatarPhoto,'tutorialSeen':tutorialSeen,'demoSeeded':demoSeeded,'playerId':playerId,'joined':joined,'remoteCount':remoteCount,'freePlotCount':freePlotCount,'dark':dark,'language':language,'lastAccrual':lastAccrual,'remainder':remainder,'rentTotal':rentTotal,'defenseProfile':defenseProfile?.toJson(),'territories':territories.map((k,v)=>MapEntry(k,v.toJson())),'duels':duels.map((v)=>v.toJson()).toList(),'offers':offers.map((v)=>v.toJson()).toList(),'history':history.map((v)=>v.toJson()).toList(),'notices':notices,'bots':bots,'cooldown':cooldown,'rentCooldown':rentCooldown,'inventory':inventory.toList(),'ownedSkins':ownedSkins.toList(),'visited':visited.toList(),'missions':missions.toList(),'achievements':achievements.toList(),'ownedExtras':ownedExtras.toList(),'equippedExtras':equippedExtras};
   factory Game.fromJson(Map<String,dynamic> j,{int Function()? clock}){
     final g=Game(clock:clock);
     g.gold=j['gold']??0;g.diamonds=j['diamonds']??500;g.xp=j['xp']??0;g.wins=j['wins']??0;g.losses=j['losses']??0;g.offset=j['offset']??0;g.day=j['day']??'';g.nickname=j['nickname']??'Explorer';g.country=j['country']??'CH';g.frame=j['frame']??'Silver';g.playerId=j['playerId']??g.playerId;g.joined=j['joined']??g.joined;g.dark=j['dark']==true;g.language=j['language']??'de';g.remoteCount=j['remoteCount']??(j['remoteUsed']==true?1:0);g.freePlotCount=j['freePlotCount']??0;g.avatarPhoto=j['avatarPhoto']??'';g.tutorialSeen=(j['schema']==5||j['schema']==6)&&j['tutorialSeen']==true;g.demoSeeded=j['demoSeeded']==true;g.lastAccrual=j['lastAccrual']??g.now;g.remainder=(j['remainder'] as int? ??0)*(j['schema']==6?1:100);g.rentTotal=j['rentTotal']??0;
@@ -675,7 +689,7 @@ class Game {
     g.visited.addAll(List<String>.from(j['visited']??[]).map(g.privateToken));g.missions.addAll(List<String>.from(j['missions']??[]));g.achievements.addAll(List<String>.from(j['achievements']??[]));g.ownedExtras.addAll(List<String>.from(j['ownedExtras']??[]));
     for(final e in Map<String,String>.from(j['equippedExtras']??{}).entries)g.equipExtra(e.key,e.value);
     g.plotZones.removeWhere((key,_)=>!g.territories.containsKey(key));g.prunePresence();g.notices.removeWhere((n)=>n.contains('hat dein Grundstück besucht')||n.contains('Miete bezahlt.')&&n.startsWith('Grundstück von'));
-    g.campaignRewards.addAll(List<String>.from(j['campaignRewards']??[]));g.marketDay=j['marketDay'] is String?j['marketDay']:'';
+    g.campaignRewards.addAll(List<String>.from(j['campaignRewards']??[]));g.marketDay=j['marketDay'] is String?j['marketDay']:'';g.challengeDay=j['challengeDay'] is String?j['challengeDay']:'';
     g.strategic=j['strategic']==true;g.starterPlotClaimed=j['starterPlotClaimed']==true||g.own>0;
     g.nextCampaignId=max(1,j['nextCampaignId'] as int? ??1);
     for(final raw in j['recruits']??[]){final r=RecruitOrder.parse(raw);if(r!=null)g.recruits.add(r);}

@@ -711,6 +711,32 @@ Future<void> showCardReport(BuildContext context,Game g,bool won)async{
   await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:Row(children:[Icon(won?Icons.emoji_events:Icons.shield_outlined,color:won?Colors.amber:Colors.redAccent),const SizedBox(width:8),Text(won?'Sieg!':'Niederlage')]),content:SingleChildScrollView(child:Text(g.heroes.reports.first.replaceAll(' · ','\n'))),actions:[FilledButton(onPressed:()=>Navigator.pop(c),child:const Text('Weiter'))]));
 }
 
+Future<void> showFriendlyChallenge(BuildContext context,Game g,VoidCallback changed)async{
+  final ids=<int>{};var rival='Atlas';
+  await showModalBottomSheet<void>(context:context,isScrollControlled:true,useSafeArea:true,builder:(c)=>StatefulBuilder(builder:(c,update){
+    final units=g.availableHeroes;
+    final selected=units.where((u)=>ids.contains(u.id)).toList(),opponent=g.challengeOpponent(rival);
+    final result=calculateHeroBattle(selected,opponent,1);
+    return FractionallySizedBox(heightFactor:.90,child:Column(children:[
+      Expanded(child:ListView(padding:const EdgeInsets.all(12),children:[
+        Text('Freundschaftskampf',style:Theme.of(c).textTheme.titleLarge),
+        const Text('Lokale Bot-Herausforderung. Der gewählte Bot nimmt an. Keine Kosten, Verletzungen oder Besitzverluste. Erster Sieg pro UTC-Tag: 10 XP.'),
+        Wrap(spacing:8,children:[for(final name in g.bots.keys)ChoiceChip(label:Text(name),selected:rival==name,onSelected:(_)=>update(()=>rival=name))]),
+        PowerComparison(battle:result,attackCount:selected.length,defenseCount:opponent.length,showOutcome:selected.isNotEmpty,attackTitle:'Deine Formation',defenseTitle:rival),
+        Text('${selected.length}/$heroAttackSlots freie Helden'),
+        if(units.isEmpty)const Text('Keine freien einsatzbereiten Helden.'),
+        for(final u in units)CheckboxListTile(value:ids.contains(u.id),onChanged:(yes)=>update((){if(yes==true&&ids.length<heroAttackSlots){ids.add(u.id);}else{ids.remove(u.id);}}),
+          secondary:SizedBox(width:42,height:55,child:HeroArt(game:g,kind:u.kind)),title:Text(u.kind.title),subtitle:HeroStats(attack:u.attack,defense:u.defense)),
+      ])),
+      Padding(padding:const EdgeInsets.all(12),child:SizedBox(width:double.infinity,child:FilledButton(
+        onPressed:selected.isEmpty||selected.length!=ids.length?null:()async{
+          final replay=g.friendlyChallenge(rival,Set<int>.from(ids));
+          if(replay==null){update((){});return;}
+          changed();if(c.mounted)await showBattleReplay(c,replay);
+        },child:const Text('Herausforderung starten')))),
+    ]));
+  }));
+}
 Future<void> showCampaignRecruitment(BuildContext context,Game g,VoidCallback changed)=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>CampaignRecruitment(game:g,changed:changed)));
 class CampaignRecruitment extends StatefulWidget{
  final Game game;final VoidCallback changed;
@@ -788,6 +814,7 @@ class _CampaignHQState extends State<CampaignHQ>{
     OutlinedButton(onPressed:()=>showOwnedGarrisons(context,g,change),child:const Text('Garnisonen')),
     OutlinedButton(onPressed:()=>showReinforcements(context,g,change),child:const Text('Verstärken')),
     OutlinedButton(onPressed:()=>showHospital(context,g,change),child:const Text('Lazarett')),
+    OutlinedButton(onPressed:()=>showFriendlyChallenge(context,g,change),child:const Text('Herausforderung')),
   ]),
   const Text('Lokale Testwelt: Fristen werden beim Öffnen der App nachgeholt. Kein echter Online-Angriff.'),
   if(g.campaignDemo)Card(child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[

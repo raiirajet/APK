@@ -64,3 +64,6 @@ Daily hero market (10% discount, one offer/day), one-time milestone rewards, dem
 
 ## RC30 – Campaign map and balance
 Saved march origin/departure with progress and illustrative straight-line map routes; siege countdown markers. Late reinforcements rejected. Six shared rival defense units per owner, at most two on L1, separate three-unit attack pool. Local simulation only; rivals redistribute on ownership changes. Overdue roster normalization uses battle time. Legacy marches with no source show a destination marker. Online not deployed.
+
+## RC31 – Friendly challenges and defense scenarios
+Local friendly bot challenge selects free units and a rival, no territory/currency/injury effects, first daily win grants 10 XP, persisted daily limit. Not real negotiated PvP. Simulated incoming attacks now support all three attack types. Old duel resolution normalizes at event time. Challenge replay remains read-only.
