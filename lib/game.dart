@@ -147,16 +147,24 @@ class Game {
   void syncHeroCards(){
     final counts=<String,int>{};
     for(final u in heroes.units){
-      final id=u.assignment;if(id==null)continue;
+      final id=u.assignment;if(id==null){u.release();continue;}
       final cap=cell(id).owner=='me'&&!plotBlocked(id)?heroCapacity(cell(id).level):0;
       final n=counts[id]??0;
-      if(!u.ready(now)||n>=cap){u.assignment=null;}else{counts[id]=n+1;}
+      if(!u.ready(now)||n>=cap){u.release();}else{counts[id]=n+1;}
     }
   }
   List<HeroUnit> get availableHeroes=>heroes.units.where((u)=>u.assignment==null&&u.ready(now)).toList();
-  List<HeroUnit> heroGarrison(String id)=>heroes.assigned(id,now);
-  List<HeroUnit> heroDefenders(String id)=>cell(id).owner=='me'?heroGarrison(id):heroBotArmy(cell(id).owner,cell(id).level,attack:false);
-  List<HeroUnit> selectedHeroes(Set<int> ids)=>availableHeroes.where((u)=>ids.contains(u.id)).toList();
+  bool canManageStation(String id)=>canPlay&&cell(id).owner=='me'&&!plotBlocked(id)&&!busy(id);
+  List<HeroUnit> heroStationed(String id)=>cell(id).owner=='me'&&!plotBlocked(id)?heroes.assigned(id,now):<HeroUnit>[];
+  List<HeroUnit> heroGarrison(String id)=>heroStationed(id).where((u)=>u.role==HeroRole.defense).toList();
+  List<HeroUnit> heroReserve(String id)=>heroStationed(id).where((u)=>u.role==HeroRole.reserve).toList();
+  List<HeroUnit> get attackReadyHeroes=>heroes.units.where((u)=>u.ready(now)&&
+    (u.assignment==null||(u.role==HeroRole.reserve&&canManageStation(u.assignment!)))).toList();
+  List<HeroUnit> heroDefenders(String id)=>cell(id).owner.isEmpty||plotBlocked(id)?<HeroUnit>[]:cell(id).owner=='me'?heroGarrison(id):heroBotArmy(cell(id).owner,cell(id).level,attack:false);
+  List<HeroUnit> selectedHeroes(Set<int> ids)=>attackReadyHeroes.where((u)=>ids.contains(u.id)).toList();
+  HeroBattle heroStationPower(String id)=>HeroBattle(
+    calculateHeroBattle(heroReserve(id),[],1).attack,
+    calculateHeroBattle([],heroGarrison(id),cell(id).level).defense);
   HeroBattle heroAttackPreview(String id,Set<int> ids)=>calculateHeroBattle(selectedHeroes(ids),heroDefenders(id),cell(id).level);
   HeroBattle heroDefensePreview(String id)=>calculateHeroBattle(heroBotArmy('Atlas',cell(id).level,attack:true),heroGarrison(id),cell(id).level);
   bool recruitCard(String id){
@@ -171,15 +179,38 @@ class Game {
     if(u.assignment!=null||!u.ready(now)||u.level>=10||gold<cost)return false;
     record(-cost,'heroTrain',u.kind.name);u.level++;return true;
   }
-  bool saveGarrison(String id,Set<int> ids){
+  // A full target formation is committed atomically after checking every unit.
+  // Other plots can only lose units through explicitly permitted transfers.
+  bool saveHeroStationing(String id,Map<int,HeroRole> placements,{
+    bool allowTransfers=false,Map<int,(String?,HeroRole)>? expected,
+  }){
     tick();
-    if(!canPlay||plotBlocked(id)||cell(id).owner!='me'||busy(id)||ids.length>heroCapacity(cell(id).level))return false;
-    final eligible=heroes.units.where((u)=>u.ready(now)&&(u.assignment==null||u.assignment==id)).toList();
-    if(ids.any((id)=>!eligible.any((u)=>u.id==id)))return false;
-    for(final u in heroes.units){if(u.assignment==id&&!ids.contains(u.id))u.assignment=null;}
-    for(final u in eligible){if(ids.contains(u.id))u.assignment=id;}
+    if(!canManageStation(id)||placements.length>heroCapacity(cell(id).level))return false;
+    final current=heroStationed(id);
+    final byId={for(final u in heroes.units)u.id:u};
+    final affected={...current.map((u)=>u.id),...placements.keys};
+    if(expected!=null){
+      if(expected.keys.any((unitId)=>expected[unitId]!.$1==id&&!affected.contains(unitId)))return false;
+      for(final unitId in affected){
+        final u=byId[unitId];
+        if(u==null||expected[unitId]!=(u.assignment,u.role))return false;
+      }
+    }
+    for(final entry in placements.entries){
+      final u=byId[entry.key];
+      if(u==null||!u.ready(now))return false;
+      final source=u.assignment;
+      if(source!=null&&source!=id&&(!allowTransfers||!canManageStation(source)))return false;
+    }
+    for(final u in current){if(!placements.containsKey(u.id))u.release();}
+    for(final entry in placements.entries){byId[entry.key]!.station(id,entry.value);}
     return true;
   }
+  // Legacy defense-only API keeps any reserve units already at this plot.
+  bool saveGarrison(String id,Set<int> ids)=>saveHeroStationing(id,{
+    for(final u in heroReserve(id))u.id:HeroRole.reserve,
+    for(final unitId in ids)unitId:HeroRole.defense,
+  });
   HeroBattle? fightCards(String id,Set<int> ids,{required bool remote,required bool verified,required bool confirmed,String attacker='me'}){
     tick();
     if(!canPlay||!confirmed||!canDuel(id,attacker,remote:remote,verified:verified))return null;
@@ -203,7 +234,10 @@ class Game {
     if(attacker=='me'&&won&&cell(id).owner=='me'){
       reward=25;record(reward,'heroWin','Heldenkampf');
       final survivors=a.where((u)=>u.ready(now)).toList()..sort((a,b)=>b.defense.compareTo(a.defense));
-      if(survivors.isNotEmpty)saveGarrison(id,{survivors.first.id});
+      if(survivors.isNotEmpty)saveHeroStationing(id,{
+        for(final u in heroStationed(id))u.id:u.role,
+        survivors.first.id:HeroRole.defense,
+      },allowTransfers:true);
     }
     final outcome=attacker=='me'?(won?'Gebiet gewonnen, Gebäude L${cell(id).level}':'Kein Gebiet gewonnen'):(won?'Gebiet gehalten':'Gebiet verloren');
     heroes.report('${won?'Sieg':'Niederlage'} · ATK ${result.attack.toStringAsFixed(2)} / DEF ${result.defense.toStringAsFixed(2)} · $outcome · Kosten $cost Gold / $premium Diamanten · Prämie +$reward Gold · ${won?'+25 XP':'Keine Sieg-XP'} · Verwundete $injured/${myArmy.length}');
@@ -378,6 +412,7 @@ class Game {
     g.visited.addAll(List<String>.from(j['visited']??[]).map(g.privateToken));g.missions.addAll(List<String>.from(j['missions']??[]));g.achievements.addAll(List<String>.from(j['achievements']??[]));g.ownedExtras.addAll(List<String>.from(j['ownedExtras']??[]));
     for(final e in Map<String,String>.from(j['equippedExtras']??{}).entries)g.equipExtra(e.key,e.value);
     g.plotZones.removeWhere((key,_)=>!g.territories.containsKey(key));g.prunePresence();g.notices.removeWhere((n)=>n.contains('hat dein Grundstück besucht')||n.contains('Miete bezahlt.')&&n.startsWith('Grundstück von'));
+    g.syncHeroCards();
     return g;
   }
 }

@@ -33,19 +33,26 @@ HeroKind? heroKind(String id) {
   for(final k in allHeroKinds) { if(k.id==id) return k; }
   return null;
 }
+enum HeroRole { defense, reserve }
+extension HeroRoleLabel on HeroRole {
+  String get label=>this==HeroRole.defense?'Verteidigung':'Angriffsreserve';
+}
 class HeroUnit {
   final int id;
   final String kindId;
   int level,readyAt;
   String? assignment;
-  HeroUnit(this.id,this.kindId,{this.level=1,this.readyAt=0,this.assignment});
+  HeroRole role;
+  HeroUnit(this.id,this.kindId,{this.level=1,this.readyAt=0,this.assignment,this.role=HeroRole.defense});
+  void station(String id,HeroRole newRole){assignment=id;role=newRole;}
+  void release(){assignment=null;role=HeroRole.defense;}
   HeroKind get kind=>heroKind(kindId)!;
   String get classId=>kind.classId;
   double get attack=>kind.attack*(1+(level-1)*.1);
   double get defense=>kind.defense*(1+(level-1)*.1);
   bool ready(int now)=>readyAt<=now;
-  Map<String,dynamic> toJson()=>{'id':id,'kind':kindId,'level':level,'readyAt':readyAt,'assignment':assignment};
-  factory HeroUnit.fromJson(Map<String,dynamic> j)=>HeroUnit(j['id'] as int,j['kind'] as String,level:(j['level'] as int? ??1).clamp(1,10).toInt(),readyAt:j['readyAt'] as int? ??0,assignment:j['assignment'] as String?);
+  Map<String,dynamic> toJson()=>{'id':id,'kind':kindId,'level':level,'readyAt':readyAt,'assignment':assignment,'role':assignment==null?null:role.name};
+  factory HeroUnit.fromJson(Map<String,dynamic> j)=>HeroUnit(j['id'] as int,j['kind'] as String,level:(j['level'] as int? ??1).clamp(1,10).toInt(),readyAt:j['readyAt'] as int? ??0,assignment:j['assignment'] as String?,role:j['assignment']!=null&&j['role']=='reserve'?HeroRole.reserve:HeroRole.defense);
 }
 class HeroBattle {
   final double attack,defense;
@@ -112,7 +119,7 @@ class HeroRoster {
     final ordered=[...army]..sort((a,b)=>a.id.compareTo(b.id));
     for(final u in ordered.take(count)) {
       u.readyAt=now+(won?15:60)*60000;
-      u.assignment=null;
+      u.release();
     }
     return count;
   }

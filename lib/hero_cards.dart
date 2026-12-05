@@ -40,7 +40,7 @@ class HeroCard extends StatelessWidget{
           Expanded(child:Text('${k.tierName} · Lv ${unit.level}',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:color,fontSize:10)))]),
         Expanded(child:HeroArt(game:game,kind:k)),
         Row(children:[const Icon(Icons.gavel,color:Color(0xffec947f),size:15),const SizedBox(width:3),Text(heroNumber(unit.attack),style:const TextStyle(color:Color(0xffec947f),fontWeight:FontWeight.bold)),const Spacer(),const Icon(Icons.shield,color:Color(0xff8ec8f4),size:15),const SizedBox(width:3),Text(heroNumber(unit.defense),style:const TextStyle(color:Color(0xff8ec8f4),fontWeight:FontWeight.bold))]),
-        if(showState)Text(injured?'Lazarett ${((unit.readyAt-game.now)/60000).ceil()} min':unit.assignment==null?'Einsatzbereit':'Stationiert',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white70,fontSize:10)),
+        if(showState)Text(injured?'Lazarett ${((unit.readyAt-game.now)/60000).ceil()} min':unit.assignment==null?'Einsatzbereit':unit.role.label,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white70,fontSize:10)),
       ]))));
   }
 }
@@ -65,7 +65,7 @@ class _HeroCardsPageState extends State<HeroCardsPage>{
     await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:Text(u.kind.title),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       SizedBox(height:270,width:300,child:HeroArt(game:g,kind:u.kind)),
       Text('${u.kind.rarity} · Level ${u.level} · ATK ${heroNumber(u.attack)} · DEF ${heroNumber(u.defense)}'),
-      Text(u.kind.ability),Text(u.assignment!=null?'Stationiert: auf eigenem Gebiet freigeben':u.ready(g.now)?'Einsatzbereit':'Im Lazarett'),
+      Text(u.kind.ability),Text(u.assignment!=null?'${u.role.label} · ${stationLabel(g,u.assignment!)}':u.ready(g.now)?'Einsatzbereit':'Im Lazarett'),
     ])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Schliessen')),if(u.assignment==null&&u.ready(g.now)&&u.level<10)FilledButton(onPressed:g.gold>=u.kind.price*u.level?(){if(g.trainCard(u.id)){Navigator.pop(c);update();}}:null,child:Text('Training · ${u.kind.price*u.level} G'))]));
   }
   Future<void> recruit()async{
@@ -81,7 +81,7 @@ class _HeroCardsPageState extends State<HeroCardsPage>{
     final owned=units.map((u)=>u.kindId).toSet();
     return Scaffold(appBar:AppBar(title:const Text('Heldenkarten')),body:ListView(padding:const EdgeInsets.all(12),children:[
       Text('Deine Sammlung',style:Theme.of(context).textTheme.headlineSmall),
-      Text('${owned.length}/32 Kartentypen gesammelt · ${units.length} Karten · ${g.availableHeroes.length} frei · ${units.where((u)=>!u.ready(g.now)).length} verwundet'),
+      Text('${owned.length}/32 Kartentypen gesammelt · ${units.length} Karten · ${g.availableHeroes.length} frei · ${g.attackReadyHeroes.length} angriffsbereit · ${units.where((u)=>!u.ready(g.now)).length} verwundet'),
       const SizedBox(height:8),
       SegmentedButton<bool>(segments:const [ButtonSegment(value:false,label:Text('Sammlung')),ButtonSegment(value:true,label:Text('Katalog (32)'))],selected:{catalog},onSelectionChanged:(v)=>setState(()=>catalog=v.first)),
       Wrap(spacing:6,children:[ChoiceChip(label:const Text('Alle'),selected:tierFilter==null,onSelected:(_)=>setState(()=>tierFilter=null)),
@@ -90,6 +90,9 @@ class _HeroCardsPageState extends State<HeroCardsPage>{
       Wrap(spacing:8,runSpacing:6,children:[
         FilledButton.icon(onPressed:recruit,icon:const Icon(Icons.add),label:const Text('Rekrutieren')),
         OutlinedButton.icon(onPressed:()=>showCardSelection(context,g,practice:true),icon:const Icon(Icons.play_arrow),label:const Text('Übungskampf')),
+        OutlinedButton.icon(key:const ValueKey('allGarrisons'),onPressed:() async {
+          await showOwnedGarrisons(context,g,update);if(mounted)setState((){});
+        },icon:const Icon(Icons.fort),label:const Text('Garnisonen')),
       ]),
       const Text('8 fest integrierte Spielfiguren · 32 Karten · offline verfügbar'),
       if(catalog)for(final k in kinds)Card(child:ListTile(
@@ -105,11 +108,169 @@ class _HeroCardsPageState extends State<HeroCardsPage>{
     ]));
   }
 }
+
+String stationLabel(Game g,String id){
+  final t=g.cell(id);
+  final suffix=id.length>6?id.substring(id.length-6):id;
+  return '${Rules.buildings[t.level-1]} · L${t.level} · #$suffix';
+}
+
+Future<void> showOwnedGarrisons(BuildContext context,Game g,VoidCallback changed) async {
+  await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>OwnedGarrisonsPage(game:g,changed:changed)));
+}
+class OwnedGarrisonsPage extends StatefulWidget {
+  final Game game;final VoidCallback changed;
+  const OwnedGarrisonsPage({super.key,required this.game,required this.changed});
+  @override State<OwnedGarrisonsPage> createState()=>_OwnedGarrisonsPageState();
+}
+class _OwnedGarrisonsPageState extends State<OwnedGarrisonsPage> {
+  @override Widget build(BuildContext context){
+    final g=widget.game;
+    final ids=g.territories.entries.where((e)=>e.value.owner=='me').map((e)=>e.key).toList()..sort();
+    return Scaffold(appBar:AppBar(title:const Text('Deine Garnisonen')),body:ListView(padding:const EdgeInsets.all(12),children:[
+      Text('${ids.length} Grundstücke · ${g.availableHeroes.length} freie Helden'),
+      if(ids.isEmpty)const Padding(padding:EdgeInsets.all(16),child:Text('Erobere oder kaufe zuerst ein Grundstück auf der Karte.')),
+      for(final id in ids)Card(child:ListTile(
+        leading:const Icon(Icons.fort),
+        title:Text(stationLabel(g,id)),
+        subtitle:Text('${g.heroStationed(id).length}/${heroCapacity(g.cell(id).level)} belegt · ${g.heroGarrison(id).length} DEF · ${g.heroReserve(id).length} ATK${g.canManageStation(id)?'':' · gesperrt'}'),
+        trailing:const Icon(Icons.chevron_right),
+        onTap:!g.canManageStation(id)?null:()async{
+          await showGarrisonManager(context,g,id,widget.changed);
+          if(mounted)setState((){});
+        },
+      )),
+    ]));
+  }
+}
+Future<bool?> showGarrisonManager(BuildContext context,Game g,String id,VoidCallback changed) =>
+  showModalBottomSheet<bool>(context:context,isScrollControlled:true,useSafeArea:true,
+    builder:(_)=>GarrisonManager(game:g,plot:id,changed:changed));
+
+class GarrisonManager extends StatefulWidget {
+  final Game game;final String plot;final VoidCallback changed;
+  const GarrisonManager({super.key,required this.game,required this.plot,required this.changed});
+  @override State<GarrisonManager> createState()=>_GarrisonManagerState();
+}
+class _GarrisonManagerState extends State<GarrisonManager> {
+  Game get g=>widget.game;
+  String get plot=>widget.plot;
+  late final Map<int,(String?,HeroRole)> original;
+  late final Map<int,HeroRole> draft;
+  String filter='all';
+  String? error;
+  bool saving=false;
+  @override void initState(){
+    super.initState();
+    original={for(final u in g.heroes.units)u.id:(u.assignment,u.role)};
+    draft={for(final u in g.heroStationed(plot))u.id:u.role};
+  }
+  bool eligible(HeroUnit u)=>u.ready(g.now)&&
+    (u.assignment==null||u.assignment==plot||g.canManageStation(u.assignment!));
+  void choose(HeroUnit u,String value){
+    setState((){
+      if(value=='none'){draft.remove(u.id);error=null;return;}
+      if(!eligible(u)){error='Dieser Held ist aktuell nicht verfügbar.';return;}
+      if(!draft.containsKey(u.id)&&draft.length>=heroCapacity(g.cell(plot).level)){
+        error='Alle Plätze belegt. Gib zuerst einen Helden frei.';return;
+      }
+      draft[u.id]=value=='defense'?HeroRole.defense:HeroRole.reserve;error=null;
+    });
+  }
+  Future<void> save() async {
+    if(saving)return;
+    setState(()=>saving=true);
+    final moves=draft.keys.where((id)=>original[id]?.$1!=null&&original[id]?.$1!=plot).length;
+    if(moves>0){
+      final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
+        title:const Text('Helden verschieben?'),
+        content:Text('$moves Helden werden von anderen Grundstücken abgezogen. Deren Verteidigung oder Angriffsreserve kann dadurch schwächer werden.'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Abbrechen')),
+          FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Verschieben'))]));
+      if(!mounted)return;
+      if(ok!=true){setState(()=>saving=false);return;}
+    }
+    if(!g.saveHeroStationing(plot,draft,allowTransfers:true,expected:original)){
+      setState((){saving=false;error='Garnison konnte nicht gespeichert werden. Besitz, Helden oder Kapazität haben sich geändert. Bitte schliessen und erneut öffnen.';});
+      return;
+    }
+    widget.changed();
+    if(mounted)Navigator.pop(context,true);
+  }
+  @override Widget build(BuildContext context){
+    final cap=heroCapacity(g.cell(plot).level);
+    final defense=g.heroes.units.where((u)=>draft[u.id]==HeroRole.defense).toList();
+    final reserve=g.heroes.units.where((u)=>draft[u.id]==HeroRole.reserve).toList();
+    final def=calculateHeroBattle([],defense,g.cell(plot).level).defense;
+    final atk=calculateHeroBattle(reserve,[],1).attack;
+    final units=[...g.heroes.units]..sort((a,b){
+      final aa=draft.containsKey(a.id)?0:a.assignment==plot?1:a.assignment==null?2:3;
+      final bb=draft.containsKey(b.id)?0:b.assignment==plot?1:b.assignment==null?2:3;
+      final order=aa.compareTo(bb);return order!=0?order:a.id.compareTo(b.id);
+    });
+    final visible=units.where((u)=>switch(filter){
+      'here'=>draft.containsKey(u.id)||u.assignment==plot,
+      'free'=>u.assignment==null&&!draft.containsKey(u.id)&&u.ready(g.now),
+      'other'=>u.assignment!=null&&u.assignment!=plot,
+      _=>true,
+    }).toList();
+    return SafeArea(top:false,child:FractionallySizedBox(heightFactor:.94,child:Column(children:[
+      Padding(padding:const EdgeInsets.fromLTRB(12,8,6,0),child:Row(children:[
+        Expanded(child:Text('Garnison verwalten',style:Theme.of(context).textTheme.titleLarge)),
+        IconButton(tooltip:'Abbrechen',onPressed:saving?null:()=>Navigator.pop(context,false),icon:const Icon(Icons.close)),
+      ])),
+      Expanded(child:ListView(padding:const EdgeInsets.symmetric(horizontal:12),children:[
+        Text(stationLabel(g,plot),style:Theme.of(context).textTheme.titleMedium),
+        Text('${draft.length}/$cap Heldenplätze belegt',key:const ValueKey('stationCapacity')),
+        const SizedBox(height:6),
+        LinearProgressIndicator(value:(draft.length/cap).clamp(0.0,1.0).toDouble()),
+        const SizedBox(height:8),
+        Row(children:[
+          Expanded(child:Text('${defense.length} Verteidiger\n${heroNumber(def)} DEF',style:const TextStyle(color:Color(0xff8ec8f4),fontWeight:FontWeight.bold))),
+          Expanded(child:Text('${reserve.length} Reserve\n${heroNumber(atk)} ATK',style:const TextStyle(color:Color(0xffec947f),fontWeight:FontWeight.bold))),
+        ]),
+        const Padding(padding:EdgeInsets.symmetric(vertical:8),child:Text('Verteidiger schützen dieses Grundstück. Angriffsreserven zählen nicht zur Verteidigung. Freigeben entfernt die Zuweisung. Beide Rollen belegen einen Platz. Werte ohne gegnerabhängige Boni.')),
+        Wrap(spacing:6,children:[
+          for(final option in const [('all','Alle'),('here','Hier'),('free','Frei'),('other','Andere Gebiete')])
+            ChoiceChip(label:Text(option.$2),selected:filter==option.$1,onSelected:saving?null:(_)=>setState(()=>filter=option.$1)),
+        ]),
+        if(visible.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('Keine Helden in dieser Auswahl.')),
+        for(final u in visible)Card(child:Padding(padding:const EdgeInsets.all(8),child:Row(children:[
+          SizedBox(width:48,height:65,child:HeroArt(game:g,kind:u.kind)),
+          const SizedBox(width:8),
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('${u.kind.title} · L${u.level}',style:const TextStyle(fontWeight:FontWeight.bold)),
+            Text('ATK ${heroNumber(u.attack)} · DEF ${heroNumber(u.defense)}',style:const TextStyle(fontSize:11)),
+            Text(!u.ready(g.now)?'Lazarett':u.assignment==null?'Frei verfügbar':u.assignment==plot?'Hier · ${u.role.label}':'${stationLabel(g,u.assignment!)} · ${u.role.label}',style:const TextStyle(fontSize:11)),
+            DropdownButton<String>(
+              key:ValueKey('stationRole-${u.id}'),
+              value:draft[u.id]?.name??'none',
+              isExpanded:true,
+              items:[
+                DropdownMenuItem(value:'none',child:Text(u.assignment==plot?'Freigeben':'Nicht hier')),
+                const DropdownMenuItem(value:'defense',child:Text('Verteidigung')),
+                const DropdownMenuItem(value:'reserve',child:Text('Angriffsreserve')),
+              ],
+              onChanged:saving||!eligible(u)?null:(v){if(v!=null)choose(u,v);},
+            ),
+          ])),
+        ]))),
+      ])),
+      if(error!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),child:Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
+      Padding(padding:const EdgeInsets.all(12),child:SizedBox(width:double.infinity,child:FilledButton(
+        key:const ValueKey('saveStationing'),
+        onPressed:saving||!g.canManageStation(plot)||draft.length>cap?null:save,
+        child:const Text('Garnison speichern'),
+      ))),
+    ])));
+  }
+}
+
 Future<Set<int>?> showCardSelection(BuildContext context,Game g,{String? cell,bool defense=false,bool practice=false,bool remote=false})async{
   if(!practice&&cell==null)return null;
   final defending=defense&&cell!=null;
   final existing=defending?g.heroGarrison(cell!):<HeroUnit>[];
-  final eligible=practice?g.heroes.units.where((u)=>u.ready(g.now)).toList():[...g.availableHeroes,...existing];
+  final eligible=practice?g.heroes.units.where((u)=>u.ready(g.now)).toList():defending?[...g.availableHeroes,...existing]:g.attackReadyHeroes;
   final selected=existing.map((u)=>u.id).toSet();
   final maxSlots=defending?heroCapacity(g.cell(cell!).level):heroAttackSlots;
   final opponent=practice?heroBotArmy('Atlas',1,attack:false):defending?heroBotArmy('Atlas',g.cell(cell!).level,attack:true):g.heroDefenders(cell!);
@@ -127,7 +288,8 @@ Future<Set<int>?> showCardSelection(BuildContext context,Game g,{String? cell,bo
         Row(children:[Expanded(child:Text('ATK ${heroNumber(battle.attack)}',style:const TextStyle(color:Color(0xffe17d68),fontWeight:FontWeight.bold,fontSize:20))),Expanded(child:Text('DEF ${heroNumber(battle.defense)}',textAlign:TextAlign.end,style:const TextStyle(color:Color(0xff72b1e8),fontWeight:FontWeight.bold,fontSize:20)))]),
         if(chosen.isNotEmpty)Text(favorable?'Deine Formation gewinnt nach aktueller Berechnung.':'Deine Formation würde verlieren.',style:TextStyle(color:favorable?Colors.green:Colors.redAccent,fontWeight:FontWeight.bold)),
         if(!practice&&!defending)Text('Kosten $fee G${diamonds>0?' + $diamonds Diamanten':''} · Sieg: Gebiet +25 G +25 XP · Niederlage: Kosten verloren'),
-        if(defending)const Text('Stationierte Karten können nicht gleichzeitig angreifen.'),
+        if(defending)const Text('Verteidiger können nicht gleichzeitig angreifen.'),
+        if(!defending&&!practice)const Text('Freie Helden und Angriffsreserven sind einsetzbar. Verteidiger bleiben auf ihrem Grundstück.'),
         if(practice)const Text('Kostenlos · keine Auswirkungen auf Spielstand oder Helden.'),
         Row(children:[TextButton(onPressed:()=>update(()=>selected.clear()),child:const Text('Leeren')),TextButton(onPressed:()=>update((){
           selected.clear();final sorted=[...eligible]..sort((a,b)=>(defending?b.defense:b.attack).compareTo(defending?a.defense:a.attack));selected.addAll(sorted.take(maxSlots).map((u)=>u.id));

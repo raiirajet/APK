@@ -272,9 +272,9 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
         Row(mainAxisAlignment:MainAxisAlignment.center,children:[FrameAvatar(own?frameByName(game.frame):frames[6],size:avatar,photo:own?game.avatarPhoto:'',animate:false),const SizedBox(width:2),Container(padding:const EdgeInsets.all(2),decoration:BoxDecoration(color:Colors.black87,borderRadius:BorderRadius.circular(4)),child:Text('L${t.level}',style:const TextStyle(color:Colors.white,fontSize:9,fontWeight:FontWeight.bold)))]),
         SizedBox(width:art,height:art,child:Stack(alignment:Alignment.center,children:[
           building(t,size:art,id:key),
-          if(detail&&own&&game.heroGarrison(key).isNotEmpty)
+          if(detail&&own&&game.heroStationed(key).isNotEmpty)
             Positioned(bottom:0,right:0,child:Tooltip(message:'Stationierte Helden',child:Row(mainAxisSize:MainAxisSize.min,children:[
-              for(final u in game.heroGarrison(key).take(3))
+              for(final u in game.heroStationed(key).take(3))
                 SizedBox(width:art*.28,height:art*.42,child:HeroArt(game:game,kind:u.kind)),
             ]))),
         ])),
@@ -299,10 +299,8 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
   });
   Future<void> chooseGarrison(String id)=>runAction(() async {
     if(!checkArea(id))return;
-    final ids=await showCardSelection(context,game,cell:id,defense:true);
-    if(ids==null||!mounted||!checkArea(id))return;
-    if(!game.saveGarrison(id,ids))message('Garnison konnte nicht gespeichert werden.');else message('Garnison gespeichert.');
-    widget.changed();
+    final saved=await showGarrisonManager(context,game,id,widget.changed);
+    if(saved==true&&mounted)message('Garnison gespeichert.');
   });
   Future<void> chooseBotAttack(String id)=>runAction(() async {
     if(!checkArea(id)||!checkMotion())return;
@@ -441,7 +439,11 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
           if(!widget.training||widget.trainingStep>=4)SizedBox(width:double.infinity,child:GameButton(onPressed:claiming==null&&game.freePlotsLeft>0?()=>buyFree(id):null,secondary:true,child:FittedBox(fit:BoxFit.scaleDown,child:Row(mainAxisSize:MainAxisSize.min,children:[const Text('Kaufen · '),CurrencyPrice(game.plotPrice(id),master:true),Text(' · ${game.freePlotsLeft}/2')])))),
         ],
         if((!widget.training||widget.guestDemo)&&territory.owner=='me'&&restriction(id)==null)...[
-          SizedBox(width:double.infinity,child:OutlinedButton.icon(key:const ValueKey('heroGarrison'),onPressed:game.busy(id)?null:()=>chooseGarrison(id),icon:const Icon(Icons.shield),label:Text('Karten verteidigen · ${game.heroGarrison(id).length}/${heroCapacity(territory.level)}'))),
+          Wrap(spacing:5,runSpacing:3,children:[
+            _territoryStat(Icons.shield_outlined,'${game.heroGarrison(id).length} DEF · ${heroNumber(game.heroStationPower(id).defense)}'),
+            _territoryStat(Icons.gavel,'${game.heroReserve(id).length} ATK · ${heroNumber(game.heroStationPower(id).attack)}'),
+          ]),
+          SizedBox(width:double.infinity,child:OutlinedButton.icon(key:const ValueKey('heroGarrison'),onPressed:!game.canManageStation(id)?null:()=>chooseGarrison(id),icon:const Icon(Icons.shield),label:Text('Garnison verwalten · ${game.heroStationed(id).length}/${heroCapacity(territory.level)}'))),
           if(!game.protected(id)&&!game.busy(id))TextButton(onPressed:()=>chooseBotAttack(id),child:const Text('Bot-Angriff testen')),
         ],
         if(territory.owner=='me'&&widget.training&&widget.trainingStep==3&&id==widget.trainingTarget)SizedBox(width:double.infinity,child:FilledButton(style:FilledButton.styleFrom(backgroundColor:Colors.amber,foregroundColor:Colors.black),onPressed:(){if(game.upgrade(id))feedback();widget.changed();},child:const Text('Haus bauen · 100 G'))),
