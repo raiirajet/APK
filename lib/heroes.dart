@@ -91,9 +91,35 @@ List<HeroUnit> heroBotArmy(String owner,int level,{required bool attack}) {
   final count=min(heroCapacity(level),min(6,level+2));
   return List.generate(count,(i)=>HeroUnit(-i-1,pattern[i]));
 }
+const maxArmyTemplates=20;
+class ArmyTemplate {
+  final int id;
+  final String name;
+  final String? source;
+  final Set<int> unitIds;
+  ArmyTemplate(this.id,this.name,this.source,Iterable<int> ids):unitIds=Set.unmodifiable(ids);
+  Map<String,dynamic> toJson()=>{'id':id,'name':name,'source':source,'units':unitIds.toList()};
+  static ArmyTemplate? parse(dynamic raw){
+    if(raw is! Map)return null;
+    final id=raw['id'],name=raw['name'],source=raw['source'],units=raw['units'];
+    if(id is! int||id<=0||name is! String||name.trim().isEmpty||name.trim().length>32||
+      (source!=null&&(source is! String||source.isEmpty))||units is! List||
+      units.isEmpty||units.length>heroAttackSlots||units.any((u)=>u is! int||u<=0))return null;
+    final ids=units.cast<int>().toSet();
+    if(ids.length!=units.length)return null;
+    return ArmyTemplate(id,name.trim(),source as String?,ids);
+  }
+}
+class ArmyAttackPlan {
+  final String? source;
+  final Set<int> unitIds;
+  ArmyAttackPlan(this.source,Iterable<int> ids):unitIds=Set.unmodifiable(ids);
+}
 class HeroRoster {
   final units=<HeroUnit>[];
   final reports=<String>[];
+  final armies=<ArmyTemplate>[];
+  int nextArmyId=1;
   final portraits=<String,String>{};
   int nextId=1;
   HeroRoster({bool starter=true}) {
@@ -123,7 +149,7 @@ class HeroRoster {
     }
     return count;
   }
-  Map<String,dynamic> toJson()=>{'units':units.map((u)=>u.toJson()).toList(),'nextId':nextId,'reports':reports,'portraits':portraits};
+  Map<String,dynamic> toJson()=>{'units':units.map((u)=>u.toJson()).toList(),'nextId':nextId,'reports':reports,'portraits':portraits,'armies':armies.map((a)=>a.toJson()).toList(),'nextArmyId':nextArmyId};
   factory HeroRoster.fromJson(Map<String,dynamic> j) {
     final r=HeroRoster(starter:false);
     for(final raw in j['units']??[]) {
@@ -135,6 +161,13 @@ class HeroRoster {
     r.nextId=max(j['nextId'] as int? ??1,r.units.fold(0,(int a,u)=>max(a,u.id))+1);
     r.reports.addAll(List<String>.from(j['reports']??[]).take(30));
     r.portraits.addAll(Map<String,String>.from(j['portraits']??{}));
+    final saved=j['armies'];
+    if(saved is List){for(final raw in saved){
+      final a=ArmyTemplate.parse(raw);
+      if(a!=null&&!r.armies.any((v)=>v.id==a.id)&&r.armies.length<maxArmyTemplates)r.armies.add(a);
+    }}
+    final next=j['nextArmyId'];
+    r.nextArmyId=max(next is int?next:1,r.armies.fold(0,(int n,a)=>max(n,a.id))+1);
     return r;
   }
 }

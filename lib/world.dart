@@ -303,10 +303,10 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
     if(!game.canDuel(id,'me',remote:remote,verified:verified(id))||remote&&!game.remoteAllowed){message('Angriff nicht verfügbar: Schutz, Standort oder Sperre.');return;}
     final owner=game.cell(id).owner,level=game.cell(id).level,premium=game.remoteDiamondCost;
     final defenseSnapshot=EnemyDefenseSnapshot.read(game,id);
-    final ids=await showCardSelection(context,game,cell:id,remote:remote);
-    if(ids==null||!mounted||!checkArea(id)||!checkMotion())return;
+    final plan=await showArmyAttackSelection(context,game,id,remote:remote,changed:widget.changed);
+    if(plan==null||!mounted||!checkArea(id)||!checkMotion())return;
     if(game.cell(id).owner!=owner||game.cell(id).level!=level||remote&&game.remoteDiamondCost!=premium||defenseSnapshot==null||!defenseSnapshot.sameFormation(EnemyDefenseSnapshot.read(game,id))){message('Gebiet oder Kosten geändert. Bitte erneut wählen.');return;}
-    final result=game.fightCards(id,ids,remote:remote,verified:verified(id),confirmed:true);
+    final result=game.fightArmy(id,plan,remote:remote,verified:verified(id),confirmed:true);
     widget.changed();
     if(result==null){message('Angriff nicht mehr verfügbar.');return;}
     if(result.attackerWins)feedback();

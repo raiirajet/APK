@@ -162,6 +162,39 @@ class Game {
     (u.assignment==null||(u.role==HeroRole.reserve&&canManageStation(u.assignment!)))).toList();
   List<HeroUnit> heroDefenders(String id)=>cell(id).owner.isEmpty||plotBlocked(id)?<HeroUnit>[]:cell(id).owner=='me'?heroGarrison(id):heroBotArmy(cell(id).owner,cell(id).level,attack:false);
   List<HeroUnit> selectedHeroes(Set<int> ids)=>attackReadyHeroes.where((u)=>ids.contains(u.id)).toList();
+  List<String> get armySources=>territories.keys.where(canManageStation).toList()..sort();
+  List<HeroUnit> heroesForArmySource(String? source){
+    if(!canPlay||(source!=null&&!canManageStation(source)))return [];
+    return attackReadyHeroes.where((u)=>u.assignment==null||source!=null&&u.assignment==source).toList();
+  }
+  List<HeroUnit> armyAvailable(ArmyAttackPlan plan)=>heroesForArmySource(plan.source).where((u)=>plan.unitIds.contains(u.id)).toList();
+  bool validArmyPlan(ArmyAttackPlan plan)=>plan.unitIds.isNotEmpty&&plan.unitIds.length<=heroAttackSlots&&armyAvailable(plan).length==plan.unitIds.length;
+  bool saveArmyTemplate(String name,ArmyAttackPlan plan,{int? editId}){
+    tick();final title=name.trim();
+    if(!canPlay||title.isEmpty||title.length>32||!validArmyPlan(plan)||
+      heroes.armies.any((a)=>a.id!=editId&&a.name.toLowerCase()==title.toLowerCase()))return false;
+    if(editId==null){
+      if(heroes.armies.length>=maxArmyTemplates)return false;
+      heroes.armies.add(ArmyTemplate(heroes.nextArmyId++,title,plan.source,plan.unitIds));
+    }else{
+      final index=heroes.armies.indexWhere((a)=>a.id==editId);
+      if(index<0)return false;
+      heroes.armies[index]=ArmyTemplate(editId,title,plan.source,plan.unitIds);
+    }
+    return true;
+  }
+  bool deleteArmyTemplate(int id){
+    if(!canPlay)return false;
+    final index=heroes.armies.indexWhere((a)=>a.id==id);
+    if(index<0)return false;
+    heroes.armies.removeAt(index);return true;
+  }
+  HeroBattle armyAttackPreview(String target,ArmyAttackPlan plan)=>calculateHeroBattle(armyAvailable(plan),heroDefenders(target),cell(target).level);
+  HeroBattle? fightArmy(String target,ArmyAttackPlan plan,{required bool remote,required bool verified,required bool confirmed}){
+    tick();
+    if(!validArmyPlan(plan))return null;
+    return fightCards(target,plan.unitIds,remote:remote,verified:verified,confirmed:confirmed);
+  }
   HeroBattle heroStationPower(String id)=>HeroBattle(
     calculateHeroBattle(heroReserve(id),[],1).attack,
     calculateHeroBattle([],heroGarrison(id),cell(id).level).defense);

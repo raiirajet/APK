@@ -90,6 +90,9 @@ class _HeroCardsPageState extends State<HeroCardsPage>{
       Wrap(spacing:8,runSpacing:6,children:[
         FilledButton.icon(onPressed:recruit,icon:const Icon(Icons.add),label:const Text('Rekrutieren')),
         OutlinedButton.icon(onPressed:()=>showCardSelection(context,g,practice:true),icon:const Icon(Icons.play_arrow),label:const Text('Übungskampf')),
+        OutlinedButton.icon(key:const ValueKey('allArmies'),onPressed:() async{
+          await showArmies(context,g,update);if(mounted)setState((){});
+        },icon:const Icon(Icons.groups),label:const Text('Armeen')),
         OutlinedButton.icon(key:const ValueKey('allGarrisons'),onPressed:() async {
           await showOwnedGarrisons(context,g,update);if(mounted)setState((){});
         },icon:const Icon(Icons.fort),label:const Text('Garnisonen')),
@@ -261,6 +264,158 @@ class _GarrisonManagerState extends State<GarrisonManager> {
         onPressed:saving||!g.canManageStation(plot)||draft.length>cap?null:save,
         child:const Text('Garnison speichern'),
       ))),
+    ])));
+  }
+}
+
+
+Future<void> showArmies(BuildContext context,Game g,VoidCallback changed) =>
+  Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ArmyLibrary(game:g,changed:changed)));
+class ArmyLibrary extends StatefulWidget {
+  final Game game;final VoidCallback changed;
+  const ArmyLibrary({super.key,required this.game,required this.changed});
+  @override State<ArmyLibrary> createState()=>_ArmyLibraryState();
+}
+class _ArmyLibraryState extends State<ArmyLibrary>{
+  Game get g=>widget.game;
+  void refresh(){widget.changed();if(mounted)setState((){});}
+  Future<void> edit([ArmyTemplate? template])async{
+    await showModalBottomSheet<ArmyAttackPlan>(context:context,isScrollControlled:true,useSafeArea:true,
+      builder:(_)=>ArmyComposer(game:g,changed:refresh,template:template));
+    if(mounted)setState((){});
+  }
+  Future<void> remove(ArmyTemplate a)async{
+    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
+      title:const Text('Armee auflösen?'),content:Text('Die Vorlage „${a.name}“ wird gelöscht. Alle Helden und ihre Stationierungen bleiben erhalten.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Abbrechen')),
+        FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Auflösen'))]));
+    if(ok==true&&mounted&&g.deleteArmyTemplate(a.id))refresh();
+  }
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('Angriffsarmeen')),
+    body:ListView(padding:const EdgeInsets.all(12),children:[
+      Text('${g.heroes.armies.length}/$maxArmyTemplates Vorlagen · maximal $heroAttackSlots Helden pro Angriff'),
+      const Text('Vorlagen sind wiederverwendbar und blockieren keine Helden. Verwundete oder inzwischen anderweitig stationierte Karten müssen ersetzt werden.'),
+      const SizedBox(height:10),
+      FilledButton.icon(key:const ValueKey('newArmy'),onPressed:g.heroes.armies.length<maxArmyTemplates?()=>edit():null,icon:const Icon(Icons.add),label:const Text('Armee erstellen')),
+      for(final a in g.heroes.armies)Builder(builder:(context){
+        final available=g.armyAvailable(ArmyAttackPlan(a.source,a.unitIds));
+        final power=calculateHeroBattle(available,[],1).attack;
+        return Card(child:Padding(padding:const EdgeInsets.all(10),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(a.name,style:Theme.of(context).textTheme.titleMedium),
+          Text(a.source==null?'Freie Sammlung':g.canManageStation(a.source!)?stationLabel(g,a.source!):'Stützpunkt nicht verfügbar'),
+          Text('${available.length}/${a.unitIds.length} bereit · ${heroNumber(power)} ATK'),
+          Wrap(spacing:4,children:[for(final u in available)SizedBox(width:44,height:58,child:HeroArt(game:g,kind:u.kind))]),
+          Wrap(spacing:8,children:[
+            TextButton.icon(onPressed:()=>edit(a),icon:const Icon(Icons.edit),label:const Text('Bearbeiten')),
+            TextButton.icon(onPressed:()=>remove(a),icon:const Icon(Icons.delete_outline),label:const Text('Auflösen')),
+          ]),
+        ])));
+      }),
+      if(g.heroes.armies.isEmpty)const Padding(padding:EdgeInsets.all(16),child:Text('Noch keine Armee. Erstelle deine erste Angriffsformation.')),
+    ]),
+  );
+}
+
+Future<ArmyAttackPlan?> showArmyAttackSelection(BuildContext context,Game g,String target,{required bool remote,required VoidCallback changed}) =>
+  showModalBottomSheet<ArmyAttackPlan>(context:context,isScrollControlled:true,useSafeArea:true,
+    builder:(_)=>ArmyComposer(game:g,target:target,remote:remote,changed:changed));
+
+class ArmyComposer extends StatefulWidget {
+  final Game game;final String? target;final bool remote;
+  final ArmyTemplate? template;final VoidCallback changed;
+  const ArmyComposer({super.key,required this.game,required this.changed,this.target,this.remote=false,this.template});
+  @override State<ArmyComposer> createState()=>_ArmyComposerState();
+}
+class _ArmyComposerState extends State<ArmyComposer>{
+  Game get g=>widget.game;
+  bool get attacking=>widget.target!=null;
+  late final TextEditingController name;
+  late String? source;
+  late Set<int> selected;
+  String? error;
+  @override void initState(){
+    super.initState();name=TextEditingController(text:widget.template?.name??'');
+    source=widget.template?.source;selected={...?widget.template?.unitIds};
+  }
+  @override void dispose(){name.dispose();super.dispose();}
+  ArmyAttackPlan get plan=>ArmyAttackPlan(source,selected);
+  void load(ArmyTemplate a){setState((){source=a.source;selected={...a.unitIds};name.text=a.name;error=null;});}
+  void saveTemplate(){
+    if(g.saveArmyTemplate(name.text,plan,editId:attacking?null:widget.template?.id)){
+      widget.changed();
+      if(!attacking){Navigator.pop(context);return;}
+      setState(()=>error='Vorlage gespeichert.');
+    }else{setState(()=>error='Name (1–32 Zeichen), freie Plätze, Stützpunkt und Helden prüfen. Namen müssen eindeutig sein.');}
+  }
+  @override Widget build(BuildContext context){
+    final eligible=g.heroesForArmySource(source);
+    final ready=g.armyAvailable(plan);
+    final valid=g.validArmyPlan(plan);
+    final battle=attacking?g.armyAttackPreview(widget.target!,plan):calculateHeroBattle(ready,[],1);
+    final sources=<String?>[null,...g.armySources,if(source!=null&&!g.armySources.contains(source))source];
+    final level=attacking?g.cell(widget.target!).level:1;
+    final fee=attacking?(widget.remote?Rules.remoteCosts[level-1]:Rules.localCost):0;
+    final diamonds=attacking&&widget.remote?g.remoteDiamondCost:0;
+    return SafeArea(top:false,child:FractionallySizedBox(heightFactor:.94,child:Column(children:[
+      Padding(padding:const EdgeInsets.fromLTRB(12,8,6,0),child:Row(children:[
+        Expanded(child:Text(attacking?'Angriffsarmee vorbereiten':widget.template==null?'Armee erstellen':'Armee bearbeiten',style:Theme.of(context).textTheme.titleLarge)),
+        IconButton(tooltip:'Schliessen',onPressed:()=>Navigator.pop(context),icon:const Icon(Icons.close)),
+      ])),
+      Expanded(child:ListView(key:const ValueKey('armyComposerList'),padding:const EdgeInsets.symmetric(horizontal:12),children:[
+        if(attacking&&g.heroes.armies.isNotEmpty)...[
+          Text('Gespeicherte Vorlagen',style:Theme.of(context).textTheme.titleMedium),
+          Wrap(spacing:6,children:[for(final a in g.heroes.armies)ActionChip(label:Text(a.name),onPressed:()=>load(a))]),
+        ],
+        TextField(key:const ValueKey('armyName'),controller:name,maxLength:32,decoration:const InputDecoration(labelText:'Name der Armeevorlage')),
+        Text('Ausgangsgrundstück',style:Theme.of(context).textTheme.titleMedium),
+        Wrap(spacing:6,children:[
+          for(final id in sources)ChoiceChip(
+            key:ValueKey('armySource-${id??"free"}'),
+            label:Text(id==null?'Freie Sammlung':g.canManageStation(id)?stationLabel(g,id):'Stützpunkt nicht verfügbar'),
+            selected:id==source,onSelected:id!=null&&!g.canManageStation(id)?null:(_)=>setState((){
+              source=id;final allowed=g.heroesForArmySource(id).map((u)=>u.id).toSet();selected.retainAll(allowed);error=null;
+            })),
+        ]),
+        const Text('Freie Helden und Reserven des gewählten Stützpunkts sind einsetzbar. Verteidiger und Reserven anderer Gebiete bleiben zurück.',style:TextStyle(fontSize:12)),
+        const SizedBox(height:8),
+        Text('${ready.length}/${selected.length} einsatzbereit · ${selected.length}/$heroAttackSlots ausgewählt',key:const ValueKey('armyCount')),
+        Text('${heroNumber(battle.attack)} ATK${attacking?' · ${heroNumber(battle.defense)} gegnerische DEF':''}',style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),
+        if(attacking)...[
+          Text('Kosten $fee G${diamonds>0?' + $diamonds D':''}'),
+          if(valid)Text(battle.attackerWins?'Prognose: Sieg':'Prognose: Niederlage (Gleichstand gewinnt Verteidigung)'),
+        ],
+        if(ready.length!=selected.length)const Text('Nicht alle gespeicherten Helden sind verfügbar. Entferne nicht verfügbare Karten oder wähle passende Ersatzhelden.',style:TextStyle(color:Colors.orange)),
+        Wrap(spacing:8,children:[
+          TextButton(onPressed:()=>setState(()=>selected.clear()),child:const Text('Leeren')),
+          TextButton(onPressed:()=>setState((){
+            final sorted=[...eligible]..sort((a,b)=>b.attack.compareTo(a.attack));
+            selected=sorted.take(heroAttackSlots).map((u)=>u.id).toSet();
+          }),child:const Text('Stärkste wählen')),
+          if(ready.length!=selected.length)TextButton(onPressed:()=>setState(()=>selected=ready.map((u)=>u.id).toSet()),child:const Text('Nicht verfügbare entfernen')),
+        ]),
+        if(eligible.isEmpty)const Text('Keine verfügbaren Helden an diesem Ausgangspunkt.'),
+        for(final u in eligible)Card(child:CheckboxListTile(
+          key:ValueKey('armyUnit-${u.id}'),value:selected.contains(u.id),
+          onChanged:(v)=>setState((){
+            if(v==true){if(selected.length<heroAttackSlots)selected.add(u.id);else error='Maximal sechs Helden.';}
+            else{selected.remove(u.id);error=null;}
+          }),
+          secondary:SizedBox(width:42,height:56,child:HeroArt(game:g,kind:u.kind)),
+          title:Text(u.kind.title),
+          subtitle:Text('ATK ${heroNumber(u.attack)} · Lv ${u.level} · ${u.assignment==null?'Frei':'Reserve'}'),
+        )),
+        if(attacking)...[
+          const Divider(),Text('Gegnerische Formation',style:Theme.of(context).textTheme.titleMedium),
+          Wrap(spacing:6,children:[for(final u in g.heroDefenders(widget.target!))Tooltip(message:u.kind.title,child:SizedBox(width:48,height:66,child:HeroArt(game:g,kind:u.kind)))]),
+        ],
+        if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!)),
+      ])),
+      Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        if(attacking)OutlinedButton(onPressed:valid&&g.heroes.armies.length<maxArmyTemplates?saveTemplate:null,child:const Text('Als Vorlage speichern')),
+        FilledButton(key:const ValueKey('saveArmy'),onPressed:!valid?null:attacking?(g.gold>=fee&&g.diamonds>=diamonds?()=>Navigator.pop(context,plan):null):saveTemplate,
+          child:Text(attacking?'Angriff bestätigen · $fee G':'Armee speichern')),
+      ])),
     ])));
   }
 }
