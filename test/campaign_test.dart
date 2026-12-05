@@ -88,7 +88,8 @@ void main(){
   expect(loaded.availableHeroes,isEmpty);
  });
  test('friendly challenge rewards only once, never changes hero or plot state',(){
-  final g=Game.newCampaign(clock:()=>t)..seed('home',owner:'me');
+  final g=Game.newCampaign(clock:()=>t);
+  expect(g.claim('home',verified:true),true);
   final mage=g.heroes.add('mage_mythic')..level=10;
   final initialGold=g.gold,initialXp=g.xp;
   final r=g.friendlyChallenge('Atlas',{mage.id})!;
