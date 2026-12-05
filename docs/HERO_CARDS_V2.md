@@ -47,3 +47,7 @@ Successful model resolution emits a detached BattleReplay with actual participan
 Heldenkarten → Lazarett or an owned plot → Lazarett displays all wounded heroes and live remaining recovery time. Build/upgrade hospital levels 1–3 for 250/600/1200 gold; maximum level is min(building level,3). Best owned non-blocked hospital reduces new wound duration by 15/30/45%, non-stacking. Base recovery remains 15 minutes on victory, 60 on loss. Existing injury deadlines are unchanged; healing completes automatically from the saved timestamp, including offline. Hospital belongs to the plot, transfers with ownership, and is clamped after conquest. No purchase with real money or extra treatment fees. Old plots load with level zero.
 
 Heldenkarten → Verstärken or own plot → Verstärken lets players choose target, free collection or owned source, heroes, and defense/reserve role. Confirmed transfers are instantaneous and free in this local phase. They add to (never replace) the target formation, respect shared capacity and reject invalid/stale source, ownership, duel locks or wounded units atomically. Existing source defenders may be moved only after explicit confirmation. No movement timer, alliance support, or multiplayer backend is introduced. Demo uses its existing separate game. The previous v0.8.16 APK passed CI.
+
+## v0.8.18 preparation
+
+Separate Supabase staging migration and PostgreSQL CI added. Android remains local; see backend/README.md. Fix hospital UI test scroll settling without disabling assertions.

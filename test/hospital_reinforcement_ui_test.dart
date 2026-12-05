@@ -14,7 +14,11 @@ void main(){
   await tester.pumpWidget(MaterialApp(home:HospitalPage(game:g,changed:(){saves++;})));
   expect(find.byKey(ValueKey('woundedHero-${u.id}')),findsOneWidget);
   final upgrade=find.byKey(const ValueKey('upgradeHospital-home'));
-  await tester.scrollUntilVisible(upgrade,150);await tester.ensureVisible(upgrade);
+  await tester.scrollUntilVisible(upgrade,150);
+  await tester.pumpAndSettle();
+  await Scrollable.ensureVisible(tester.element(upgrade),alignment:.5);
+  await tester.pumpAndSettle();
+  expect(upgrade.hitTestable(),findsOneWidget);
   await tester.tap(upgrade.hitTestable());await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('confirmHospitalUpgrade')));await tester.pumpAndSettle();
   expect(g.cell('home').hospitalLevel,1);expect(g.gold,750);expect(saves,1);
