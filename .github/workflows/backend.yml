@@ -25,3 +25,5 @@ jobs:
       - run: psql -h localhost -U postgres -d conq_test -v ON_ERROR_STOP=1 -f backend/test_auth_stub.sql
       - run: psql -h localhost -U postgres -d conq_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261205070000_online_foundation.sql
       - run: psql -h localhost -U postgres -d conq_test -v ON_ERROR_STOP=1 -f backend/online_foundation_test.sql
+      - run: psql -h localhost -U postgres -d conq_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261205083000_campaign_queue.sql
+      - run: psql -h localhost -U postgres -d conq_test -v ON_ERROR_STOP=1 -f backend/campaign_queue_test.sql
