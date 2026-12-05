@@ -37,17 +37,17 @@ class Rules {
 }
 class Territory {
   String owner;
-  int level,protectedUntil,rentReceived,landValue;
+  int level,protectedUntil,rentReceived,landValue,hospitalLevel;
   String zone;
   final designs=<String,String>{};
-  Territory({this.owner='',this.level=1,this.protectedUntil=0,this.rentReceived=0,this.landValue=Rules.baseValue,this.zone='Land'});
+  Territory({this.owner='',this.level=1,this.protectedUntil=0,this.rentReceived=0,this.landValue=Rules.baseValue,this.zone='Land',this.hospitalLevel=0});
   double get income=>Rules.income[level-1];
   int get rent=>Rules.rent[level-1];
   int get investment=>Rules.investment(level);
   int get value=>landValue+investment;
   int get minimumPrice=>Rules.minimumPrice(level,land:landValue);
-  Map<String,dynamic> toJson()=>{'owner':owner,'level':level,'protectedUntil':protectedUntil,'rentReceived':rentReceived,'landValue':landValue,'zone':zone,'designs':designs};
-  factory Territory.fromJson(Map<String,dynamic> j)=>Territory(owner:j['owner']??'',level:(j['level'] as int? ??1).clamp(1,6).toInt(),protectedUntil:j['protectedUntil']??0,rentReceived:j['rentReceived']??0,landValue:(j['landValue'] as int? ??Rules.baseValue).clamp(Rules.freePlotMin,Rules.freePlotMax).toInt(),zone:j['zone']??'Land')..designs.addAll(Map<String,String>.from(j['designs']??{}));
+  Map<String,dynamic> toJson()=>{'owner':owner,'level':level,'protectedUntil':protectedUntil,'rentReceived':rentReceived,'landValue':landValue,'zone':zone,'designs':designs,'hospitalLevel':hospitalLevel};
+  factory Territory.fromJson(Map<String,dynamic> j)=>Territory(owner:j['owner']??'',level:(j['level'] as int? ??1).clamp(1,6).toInt(),protectedUntil:j['protectedUntil']??0,rentReceived:j['rentReceived']??0,landValue:(j['landValue'] as int? ??Rules.baseValue).clamp(Rules.freePlotMin,Rules.freePlotMax).toInt(),zone:j['zone']??'Land',hospitalLevel:(j['hospitalLevel'] is int?j['hospitalLevel'] as int:0).clamp(0,min(3,(j['level'] as int? ??1).clamp(1,6).toInt())).toInt())..designs.addAll(Map<String,String>.from(j['designs']??{}));
 }
 class Scores {
   final int reaction,memory,timing;
@@ -154,6 +154,40 @@ class Game {
       if(!u.ready(now)||n>=cap){u.release();}else{counts[id]=n+1;}
     }
   }
+  List<HeroUnit> get woundedHeroes=>heroes.units.where((u)=>!u.ready(now)).toList()..sort((a,b)=>a.readyAt.compareTo(b.readyAt));
+  int hospitalCapacity(String id)=>min(3,cell(id).level);
+  int get bestHospitalLevel{
+    var level=0;
+    for(final e in territories.entries){
+      if(e.value.owner=='me'&&!plotBlocked(e.key))level=max(level,e.value.hospitalLevel.clamp(0,hospitalCapacity(e.key)).toInt());
+    }
+    return level;
+  }
+  int? hospitalUpgradePrice(String id){
+    final t=cell(id);
+    if(!canManageStation(id)||t.hospitalLevel<0||t.hospitalLevel>=hospitalCapacity(id))return null;
+    return hospitalUpgradeCosts[t.hospitalLevel];
+  }
+  bool upgradeHospital(String id,{required int expectedLevel,required int confirmedPrice}){
+    tick();final t=cell(id);final price=hospitalUpgradePrice(id);
+    if(price==null||price!=confirmedPrice||t.hospitalLevel!=expectedLevel||gold<price)return false;
+    record(-price,'hospitalUpgrade',id);t.hospitalLevel++;return true;
+  }
+  int reinforcementSlots(String target)=>canManageStation(target)?max(0,heroCapacity(cell(target).level)-heroStationed(target).length):0;
+  List<HeroUnit> reinforcementCandidates(String target,String? source){
+    if(!canManageStation(target)||source==target||(source!=null&&!canManageStation(source)))return [];
+    return heroes.units.where((u)=>u.ready(now)&&u.assignment==source).toList();
+  }
+  bool reinforcePlot(String target,String? source,Set<int> ids,HeroRole role){
+    tick();
+    if(ids.isEmpty||ids.length>reinforcementSlots(target))return false;
+    final candidates=reinforcementCandidates(target,source).where((u)=>ids.contains(u.id)).toList();
+    if(candidates.length!=ids.length)return false;
+    return saveHeroStationing(target,{
+      for(final u in heroStationed(target))u.id:u.role,
+      for(final u in candidates)u.id:role,
+    },allowTransfers:true);
+  }
   List<HeroUnit> get availableHeroes=>heroes.units.where((u)=>u.assignment==null&&u.ready(now)).toList();
   bool canManageStation(String id)=>canPlay&&cell(id).owner=='me'&&!plotBlocked(id)&&!busy(id);
   List<HeroUnit> heroStationed(String id)=>cell(id).owner=='me'&&!plotBlocked(id)?heroes.assigned(id,now):<HeroUnit>[];
@@ -256,12 +290,13 @@ class Game {
     final result=calculateHeroBattle(a,d,oldLevel);
     final cost=attacker=='me'?(remote?Rules.remoteCosts[oldLevel-1]:Rules.localCost):0;
     final premium=attacker=='me'&&remote?remoteDiamondCost:0;
+    final treatmentLevel=bestHospitalLevel;
     final duel=startDuel(id,remote:remote,verified:verified,confirmed:true,attacker:attacker);
     if(duel==null)return null;
     final won=attacker=='me'?result.attackerWins:!result.attackerWins;
     final low=min(result.attack,result.defense),high=max(result.attack,result.defense);
     final myArmy=attacker=='me'?a:d;
-    final injured=heroes.injure(myArmy,won:won,ratio:low==0?double.infinity:high/low,now:now);
+    final injured=heroes.injure(myArmy,won:won,ratio:low==0?double.infinity:high/low,now:now,hospitalLevel:treatmentLevel);
     // Copy actual participants and injuries before ownership or stationing changes.
     final replayAttackers=a.map((u)=>BattleFigure.fromUnit(u,wounded:attacker=='me'&&!u.ready(now))).toList();
     final replayDefenders=d.map((u)=>BattleFigure.fromUnit(u,wounded:attacker!='me'&&!u.ready(now))).toList();
@@ -277,7 +312,7 @@ class Game {
       },allowTransfers:true);
     }
     final outcome=attacker=='me'?(won?'Gebiet gewonnen, Gebäude L${cell(id).level}':'Kein Gebiet gewonnen'):(won?'Gebiet gehalten':'Gebiet verloren');
-    final report='${won?'Sieg':'Niederlage'} · ATK ${result.attack.toStringAsFixed(2)} / DEF ${result.defense.toStringAsFixed(2)} · $outcome · Kosten $cost Gold / $premium Diamanten · Prämie +$reward Gold · ${won?'+25 XP':'Keine Sieg-XP'} · Verwundete $injured/${myArmy.length}';
+    final report='${won?'Sieg':'Niederlage'} · ATK ${result.attack.toStringAsFixed(2)} / DEF ${result.defense.toStringAsFixed(2)} · $outcome · Kosten $cost Gold / $premium Diamanten · Prämie +$reward Gold · ${won?'+25 XP':'Keine Sieg-XP'} · Verwundete $injured/${myArmy.length}${injured>0?' · Heilung ${heroRecoveryLabel(heroRecoveryMs(won,treatmentLevel))}':''}';
     heroes.report(report);
     lastHeroReplay=BattleReplay(attackers:replayAttackers,defenders:replayDefenders,
       result:result,playerAttacks:attacker=='me',opponent:attacker=='me'?defender:attacker,
@@ -428,7 +463,7 @@ class Game {
     if(plotBlocked(d.cell)){duels.remove(d);notice('Duell wegen Sicherheitszone aufgehoben.');return;}
     final t=cell(d.cell);
     final success=(heroSuccess??(d.result!=null&&d.result!.winsAgainst(defense)>=2))&&t.owner==d.defender;
-    if(success){t.owner=d.attacker;t.designs.clear();t.level=max(1,t.level-1);t.protectedUntil=at+Rules.dayMs;t.rentReceived=0;offers.removeWhere((o)=>o.cell==d.cell);}
+    if(success){t.owner=d.attacker;t.designs.clear();t.level=max(1,t.level-1);t.hospitalLevel=min(t.hospitalLevel,min(3,t.level));t.protectedUntil=at+Rules.dayMs;t.rentReceived=0;offers.removeWhere((o)=>o.cell==d.cell);}
     if(d.attacker=='me'||d.defender=='me'){
       final won=d.attacker=='me'?success:!success;
       if(won){wins++;event('win',25,at:at);if(DateTime.fromMillisecondsSinceEpoch(at,isUtc:true).toIso8601String().substring(0,10)==day)mission('win');}else{losses++;}

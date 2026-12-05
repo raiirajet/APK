@@ -66,7 +66,7 @@ class _HeroCardsPageState extends State<HeroCardsPage>{
     await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:Text(u.kind.title),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       SizedBox(height:270,width:300,child:HeroArt(game:g,kind:u.kind)),
       Text('${u.kind.rarity} · Level ${u.level} · ATK ${heroNumber(u.attack)} · DEF ${heroNumber(u.defense)}'),
-      Text(u.kind.ability),Text(u.assignment!=null?'${u.role.label} · ${stationLabel(g,u.assignment!)}':u.ready(g.now)?'Einsatzbereit':'Im Lazarett'),
+      Text(u.kind.ability),Text(u.assignment!=null?'${u.role.label} · ${stationLabel(g,u.assignment!)}':u.ready(g.now)?'Einsatzbereit':'Im Lazarett · ${heroRecoveryLabel(u.readyAt-g.now)}'),
     ])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Schliessen')),if(u.assignment==null&&u.ready(g.now)&&u.level<10)FilledButton(onPressed:g.gold>=u.kind.price*u.level?(){if(g.trainCard(u.id)){Navigator.pop(c);update();}}:null,child:Text('Training · ${u.kind.price*u.level} G'))]));
   }
   Future<void> recruit()async{
@@ -91,6 +91,12 @@ class _HeroCardsPageState extends State<HeroCardsPage>{
       Wrap(spacing:8,runSpacing:6,children:[
         FilledButton.icon(onPressed:recruit,icon:const Icon(Icons.add),label:const Text('Rekrutieren')),
         OutlinedButton.icon(onPressed:()=>showCardSelection(context,g,practice:true),icon:const Icon(Icons.play_arrow),label:const Text('Übungskampf')),
+        OutlinedButton.icon(key:const ValueKey('heroHospital'),onPressed:()async{
+          await showHospital(context,g,update);if(mounted)setState((){});
+        },icon:const Icon(Icons.local_hospital_outlined),label:Text('Lazarett (${g.woundedHeroes.length})')),
+        OutlinedButton.icon(key:const ValueKey('heroReinforcements'),onPressed:()async{
+          await showReinforcements(context,g,update);if(mounted)setState((){});
+        },icon:const Icon(Icons.group_add_outlined),label:const Text('Verstärken')),
         OutlinedButton.icon(key:const ValueKey('allArmies'),onPressed:() async{
           await showArmies(context,g,update);if(mounted)setState((){});
         },icon:const Icon(Icons.groups),label:const Text('Armeen')),
@@ -270,6 +276,142 @@ class _GarrisonManagerState extends State<GarrisonManager> {
   }
 }
 
+
+
+Future<void> showHospital(BuildContext context,Game g,VoidCallback changed,{String? plot}) =>
+  Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>HospitalPage(game:g,changed:changed,plot:plot)));
+class HospitalPage extends StatefulWidget {
+  final Game game;final VoidCallback changed;final String? plot;
+  const HospitalPage({super.key,required this.game,required this.changed,this.plot});
+  @override State<HospitalPage> createState()=>_HospitalPageState();
+}
+class _HospitalPageState extends State<HospitalPage>{
+  Game get g=>widget.game;
+  Timer? timer;
+  @override void initState(){super.initState();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState((){});});}
+  @override void dispose(){timer?.cancel();super.dispose();}
+  Future<void> upgrade(String id)async{
+    final price=g.hospitalUpgradePrice(id);if(price==null)return;
+    final level=g.cell(id).hospitalLevel;
+    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
+      title:Text(level==0?'Lazarett bauen?':'Lazarett ausbauen?'),
+      content:Text('Stufe ${level+1} · $price Gold. Neue Verletzungen heilen ${hospitalReduction(level+1)} % schneller, sofern dies dein bestes Lazarett ist. Laufende Heilungen ändern sich nicht.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Abbrechen')),
+        FilledButton(key:const ValueKey('confirmHospitalUpgrade'),onPressed:()=>Navigator.pop(c,true),child:const Text('Bestätigen'))]));
+    if(ok!=true||!mounted)return;
+    final success=g.upgradeHospital(id,expectedLevel:level,confirmedPrice:price);
+    widget.changed();if(!mounted)return;setState((){});
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(success?'Lazarett verbessert.':'Ausbau nicht möglich. Besitz, Sperre oder Gold prüfen.')));
+  }
+  @override Widget build(BuildContext context){
+    final level=g.bestHospitalLevel;
+    final wounded=g.woundedHeroes;
+    final plots=g.territories.keys.where((id)=>g.cell(id).owner=='me').toList()..sort();
+    if(widget.plot!=null&&plots.remove(widget.plot))plots.insert(0,widget.plot!);
+    return Scaffold(appBar:AppBar(title:const Text('Lazarett')),body:ListView(padding:const EdgeInsets.all(12),children:[
+      Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text('${wounded.length} verwundete Helden',key:const ValueKey('hospitalWounded'),style:Theme.of(context).textTheme.titleLarge),
+        Text('Bestes Lazarett: Stufe $level · ${hospitalReduction(level)} % kürzere Heilung'),
+        Text('Neue Verletzungen nach Sieg: ${heroRecoveryLabel(heroRecoveryMs(true,level))}'),
+        Text('Neue Verletzungen nach Niederlage: ${heroRecoveryLabel(heroRecoveryMs(false,level))}'),
+        const Text('Heilung läuft automatisch, auch bei geschlossener App. Der beste Bonus gilt für neue Verletzungen, ist nicht stapelbar und verändert laufende Heilungen nicht.',style:TextStyle(fontSize:12)),
+      ]))),
+      const SizedBox(height:8),Text('In Behandlung',style:Theme.of(context).textTheme.titleMedium),
+      if(wounded.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('Alle Helden sind einsatzbereit.')),
+      for(final u in wounded)Card(child:ListTile(
+        key:ValueKey('woundedHero-${u.id}'),
+        leading:SizedBox(width:48,height:64,child:HeroArt(game:g,kind:u.kind)),
+        title:Text('${u.kind.title} · L${u.level}'),
+        subtitle:Text('Noch ${heroRecoveryLabel(u.readyAt-g.now)}'),
+        trailing:const Icon(Icons.local_hospital_outlined),
+      )),
+      const SizedBox(height:12),Text('Medizinische Gebäude',style:Theme.of(context).textTheme.titleMedium),
+      const Text('Die maximal mögliche Lazarettstufe hängt vom Gebäude-Level ab (max. 3).'),
+      if(plots.isEmpty)const Text('Erobere oder kaufe ein Grundstück, um ein Lazarett zu bauen.'),
+      for(final id in plots)Builder(builder:(context){
+        final t=g.cell(id),price=g.hospitalUpgradePrice(id);
+        return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(stationLabel(g,id),style:Theme.of(context).textTheme.titleMedium),
+          Text('Lazarett L${t.hospitalLevel}/${g.hospitalCapacity(id)} · ${hospitalReduction(t.hospitalLevel)} %'),
+          if(!g.canManageStation(id))const Text('Grundstück gesperrt oder Duell aktiv'),
+          if(price!=null)FilledButton.icon(key:ValueKey('upgradeHospital-$id'),onPressed:g.gold>=price?()=>upgrade(id):null,
+            icon:const Icon(Icons.local_hospital),label:Text('${t.hospitalLevel==0?'Bauen':'Ausbauen'} · $price G')),
+          if(price==null&&g.canManageStation(id))Text(t.hospitalLevel>=3?'Maximalstufe erreicht':'Grundstück zuerst ausbauen'),
+        ])));
+      }),
+    ]));
+  }
+}
+
+Future<void> showReinforcements(BuildContext context,Game g,VoidCallback changed,{String? target}) =>
+  Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ReinforcementPage(game:g,changed:changed,initialTarget:target)));
+class ReinforcementPage extends StatefulWidget{
+  final Game game;final VoidCallback changed;final String? initialTarget;
+  const ReinforcementPage({super.key,required this.game,required this.changed,this.initialTarget});
+  @override State<ReinforcementPage> createState()=>_ReinforcementPageState();
+}
+class _ReinforcementPageState extends State<ReinforcementPage>{
+  Game get g=>widget.game;
+  String? target,source;
+  HeroRole role=HeroRole.defense;
+  final selected=<int>{};
+  String? error;
+  bool sending=false;
+  @override void initState(){super.initState();target=widget.initialTarget??(g.armySources.isEmpty?null:g.armySources.first);}
+  Future<void> send()async{
+    final dest=target,origin=source,ids=Set<int>.from(selected),chosenRole=role;
+    if(sending||dest==null||ids.isEmpty)return;
+    setState(()=>sending=true);
+    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Verstärkung entsenden?'),
+      content:Text('${ids.length} Helden werden sofort als ${chosenRole.label} nach ${stationLabel(g,dest)} verschoben.${origin==null?'':' Die bisherige Garnison wird entsprechend schwächer.'} Keine Reisekosten.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Abbrechen')),
+        FilledButton(key:const ValueKey('confirmReinforcement'),onPressed:()=>Navigator.pop(c,true),child:const Text('Entsenden'))]));
+    if(!mounted)return;
+    if(ok!=true){setState(()=>sending=false);return;}
+    final success=g.reinforcePlot(dest,origin,ids,chosenRole);
+    widget.changed();if(!mounted)return;
+    setState((){sending=false;if(success)selected.clear();error=success?'Verstärkung angekommen.':'Verstärkung nicht möglich. Besitz, Kapazität oder Helden haben sich geändert.';});
+  }
+  @override Widget build(BuildContext context){
+    final plots=g.armySources;
+    final dest=target;
+    final free=dest==null?0:g.reinforcementSlots(dest);
+    final candidates=dest==null?<HeroUnit>[]:g.reinforcementCandidates(dest,source);
+    final chosen=candidates.where((u)=>selected.contains(u.id)).toList();
+    final power=role==HeroRole.defense?calculateHeroBattle([],chosen,dest==null?1:g.cell(dest).level).defense:calculateHeroBattle(chosen,[],1).attack;
+    return Scaffold(appBar:AppBar(title:const Text('Verstärkungen')),body:SafeArea(child:Column(children:[
+      Expanded(child:ListView(padding:const EdgeInsets.all(12),children:[
+        const Text('Verlege freie Helden oder stationierte Einheiten zwischen eigenen Grundstücken. Die bestehende Zielgarnison bleibt erhalten.'),
+        const SizedBox(height:8),Text('Zielgrundstück',style:Theme.of(context).textTheme.titleMedium),
+        if(plots.isEmpty)const Text('Keine eigenen verfügbaren Grundstücke.'),
+        Wrap(spacing:6,children:[for(final id in plots)ChoiceChip(key:ValueKey('reinforceTarget-$id'),label:Text(stationLabel(g,id)),selected:dest==id,
+          onSelected:sending?null:(_)=>setState((){target=id;if(source==id)source=null;selected.clear();error=null;}))]),
+        Text('Herkunft',style:Theme.of(context).textTheme.titleMedium),
+        Wrap(spacing:6,children:[for(final id in <String?>[null,...plots.where((id)=>id!=dest)])ChoiceChip(
+          key:ValueKey('reinforceSource-${id??"free"}'),label:Text(id==null?'Freie Sammlung':stationLabel(g,id)),selected:source==id,
+          onSelected:sending?null:(_)=>setState((){source=id;selected.clear();error=null;}))]),
+        Text('Aufgabe am Ziel',style:Theme.of(context).textTheme.titleMedium),
+        Wrap(spacing:6,children:[for(final r in HeroRole.values)ChoiceChip(key:ValueKey('reinforceRole-${r.name}'),label:Text(r.label),selected:role==r,
+          onSelected:sending?null:(_)=>setState(()=>role=r))]),
+        Text('${selected.length}/$free freie Zielplätze belegt · ${heroNumber(power)} ${role==HeroRole.defense?'DEF':'ATK'} (Formation)',key:const ValueKey('reinforceCount')),
+        const Text('Die angezeigte Stärke ist die neue Teilformation; Kommandantenboni werden in der gesamten Garnison nicht doppelt gezählt.',style:TextStyle(fontSize:12)),
+        if(candidates.isEmpty)const Text('Keine einsatzbereiten Helden an diesem Ausgangspunkt.'),
+        for(final u in candidates)Card(child:CheckboxListTile(
+          key:ValueKey('reinforceHero-${u.id}'),value:selected.contains(u.id),
+          onChanged:sending?null:(v)=>setState((){if(v==true){if(selected.length<free){selected.add(u.id);error=null;}else{error='Keine weiteren Zielplätze frei.';}}else{selected.remove(u.id);error=null;}}),
+          secondary:SizedBox(width:42,height:56,child:HeroArt(game:g,kind:u.kind)),title:Text(u.kind.title),
+          subtitle:Text('L${u.level} · ATK ${heroNumber(u.attack)} · DEF ${heroNumber(u.defense)} · ${u.assignment==null?'Frei':u.role.label}'),
+        )),
+        if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!,key:const ValueKey('reinforcementStatus'))),
+      ])),
+      Padding(padding:const EdgeInsets.all(12),child:SizedBox(width:double.infinity,child:FilledButton(
+        key:const ValueKey('sendReinforcement'),
+        onPressed:!sending&&selected.isNotEmpty&&chosen.length==selected.length&&selected.length<=free?send:null,
+        child:const Text('Verstärkung entsenden'),
+      ))),
+    ])));
+  }
+}
 
 Future<void> showArmies(BuildContext context,Game g,VoidCallback changed) =>
   Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>ArmyLibrary(game:g,changed:changed)));

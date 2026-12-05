@@ -88,6 +88,16 @@ class BattleReplay {
 }
 int heroCapacity(int buildingLevel)=>[3,5,8,12,16,20][buildingLevel.clamp(1,6).toInt()-1];
 const heroAttackSlots=6;
+const hospitalUpgradeCosts=[250,600,1200];
+int hospitalReduction(int level)=>level.clamp(0,3).toInt()*15;
+int heroRecoveryMs(bool won,int hospitalLevel)=>
+  (won?15:60)*60000*(100-hospitalReduction(hospitalLevel))~/100;
+String heroRecoveryLabel(int milliseconds){
+  final seconds=(max(0,milliseconds)+999)~/1000;
+  final hours=seconds~/3600,minutes=(seconds~/60)%60;
+  final s=(seconds%60).toString().padLeft(2,'0');
+  return hours>0?'${hours}h ${minutes.toString().padLeft(2,'0')}m ${s}s':'${minutes}m ${s}s';
+}
 const heroAttackAssignment='attack';
 HeroBattle calculateHeroBattle(List<HeroUnit> attackers,List<HeroUnit> defenders,int buildingLevel) {
   double share(List<HeroUnit> army,String kind)=>army.isEmpty?0.0:army.where((u)=>u.classId==kind).length/army.length;
@@ -165,13 +175,13 @@ class HeroRoster {
     reports.insert(0,value);
     if(reports.length>30)reports.removeLast();
   }
-  int injure(List<HeroUnit> army,{required bool won,required double ratio,required int now}) {
+  int injure(List<HeroUnit> army,{required bool won,required double ratio,required int now,int hospitalLevel=0}) {
     final rate=ratio>=1.5?(won ? .05:.40):ratio>=1.2?(won ? .10:.30):(won ? .20:.25);
     final protection=army.any((u)=>u.classId=='paladin') ? .8:1.0;
     final count=min(army.length-(won&&army.isNotEmpty?1:0),(army.length*rate*protection).round());
     final ordered=[...army]..sort((a,b)=>a.id.compareTo(b.id));
     for(final u in ordered.take(count)) {
-      u.readyAt=now+(won?15:60)*60000;
+      u.readyAt=now+heroRecoveryMs(won,hospitalLevel);
       u.release();
     }
     return count;

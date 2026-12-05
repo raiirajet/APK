@@ -463,6 +463,10 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
             _territoryStat(Icons.gavel,'${game.heroReserve(id).length} ATK · ${heroNumber(game.heroStationPower(id).attack)}'),
           ]),
           SizedBox(width:double.infinity,child:OutlinedButton.icon(key:const ValueKey('heroGarrison'),onPressed:!game.canManageStation(id)?null:()=>chooseGarrison(id),icon:const Icon(Icons.shield),label:Text('Garnison verwalten · ${game.heroStationed(id).length}/${heroCapacity(territory.level)}'))),
+          Wrap(spacing:6,children:[
+            OutlinedButton.icon(onPressed:()=>showHospital(context,game,widget.changed,plot:id),icon:const Icon(Icons.local_hospital_outlined),label:Text('Lazarett L${territory.hospitalLevel}')),
+            OutlinedButton.icon(onPressed:game.canManageStation(id)?()=>showReinforcements(context,game,widget.changed,target:id):null,icon:const Icon(Icons.group_add_outlined),label:const Text('Verstärken')),
+          ]),
           if(!game.protected(id)&&!game.busy(id))TextButton(onPressed:()=>chooseBotAttack(id),child:const Text('Bot-Angriff testen')),
         ],
         if(territory.owner=='me'&&widget.training&&widget.trainingStep==3&&id==widget.trainingTarget)SizedBox(width:double.infinity,child:FilledButton(style:FilledButton.styleFrom(backgroundColor:Colors.amber,foregroundColor:Colors.black),onPressed:(){if(game.upgrade(id))feedback();widget.changed();},child:const Text('Haus bauen · 100 G'))),
