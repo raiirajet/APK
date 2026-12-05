@@ -235,24 +235,23 @@ class _GarrisonManagerState extends State<GarrisonManager> {
             ChoiceChip(label:Text(option.$2),selected:filter==option.$1,onSelected:saving?null:(_)=>setState(()=>filter=option.$1)),
         ]),
         if(visible.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('Keine Helden in dieser Auswahl.')),
-        for(final u in visible)Card(child:Padding(padding:const EdgeInsets.all(8),child:Row(children:[
+        for(final u in visible)Card(key:ValueKey('stationUnit-${u.id}'),child:Padding(padding:const EdgeInsets.all(8),child:Row(children:[
           SizedBox(width:48,height:65,child:HeroArt(game:g,kind:u.kind)),
           const SizedBox(width:8),
           Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text('${u.kind.title} · L${u.level}',style:const TextStyle(fontWeight:FontWeight.bold)),
             Text('ATK ${heroNumber(u.attack)} · DEF ${heroNumber(u.defense)}',style:const TextStyle(fontSize:11)),
             Text(!u.ready(g.now)?'Lazarett':u.assignment==null?'Frei verfügbar':u.assignment==plot?'Hier · ${u.role.label}':'${stationLabel(g,u.assignment!)} · ${u.role.label}',style:const TextStyle(fontSize:11)),
-            DropdownButton<String>(
-              key:ValueKey('stationRole-${u.id}'),
-              value:draft[u.id]?.name??'none',
-              isExpanded:true,
-              items:[
-                DropdownMenuItem(key:ValueKey('stationChoice-${u.id}-none'),value:'none',child:Text(u.assignment==plot?'Freigeben':'Nicht hier')),
-                DropdownMenuItem(key:ValueKey('stationChoice-${u.id}-defense'),value:'defense',child:const Text('Verteidigung')),
-                DropdownMenuItem(key:ValueKey('stationChoice-${u.id}-reserve'),value:'reserve',child:const Text('Angriffsreserve')),
-              ],
-              onChanged:saving||!eligible(u)?null:(v){if(v!=null)choose(u,v);},
-            ),
+            Wrap(key:ValueKey('stationRole-${u.id}'),spacing:5,runSpacing:0,children:[
+              for(final choice in [('defense','Verteidigen'),('reserve','Reserve'),('none',u.assignment==plot||draft.containsKey(u.id)?'Freigeben':'Nicht hier')])
+                ChoiceChip(
+                  key:ValueKey('stationChoice-${u.id}-${choice.$1}'),
+                  label:Text(choice.$2,style:const TextStyle(fontSize:11)),
+                  selected:(draft[u.id]?.name??'none')==choice.$1,
+                  showCheckmark:false,
+                  onSelected:saving||!eligible(u)?null:(_)=>choose(u,choice.$1),
+                ),
+            ]),
           ])),
         ]))),
       ])),

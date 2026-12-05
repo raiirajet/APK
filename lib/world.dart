@@ -17,6 +17,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'game.dart';
 import 'hero_cards.dart';
 import 'military_map.dart';
+import 'enemy_overview.dart';
 import 'heroes.dart';
 import 'grid.dart';
 import 'strings.dart';
@@ -284,14 +285,27 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
     }
     return markers;
   }
+  Future<void> inspectEnemy(String id)async{
+    if(actionBusy||!mounted||!checkArea(id))return;
+    final snapshot=EnemyDefenseSnapshot.read(game,id);
+    if(snapshot==null)return;
+    final result=await showEnemyOverview(context,game,id,
+      verified:()=>verified(id),motionAllowed:()=>motionAllowed);
+    if(result==null||!mounted||!checkArea(id))return;
+    if(!snapshot.sameFormation(EnemyDefenseSnapshot.read(game,id))){
+      message('Verteidigung hat sich geändert. Bitte Gebiet erneut ansehen.');return;
+    }
+    await chooseCardAttack(id,result==EnemyAttackMode.remote);
+  }
   Future<void> chooseCardAttack(String id,bool remote)=>runAction(() async {
     if(!checkArea(id)||!checkMotion())return;
     game.tick();widget.changed();
     if(!game.canDuel(id,'me',remote:remote,verified:verified(id))||remote&&!game.remoteAllowed){message('Angriff nicht verfügbar: Schutz, Standort oder Sperre.');return;}
     final owner=game.cell(id).owner,level=game.cell(id).level,premium=game.remoteDiamondCost;
+    final defenseSnapshot=EnemyDefenseSnapshot.read(game,id);
     final ids=await showCardSelection(context,game,cell:id,remote:remote);
     if(ids==null||!mounted||!checkArea(id)||!checkMotion())return;
-    if(game.cell(id).owner!=owner||game.cell(id).level!=level||remote&&game.remoteDiamondCost!=premium){message('Gebiet oder Kosten geändert. Bitte erneut wählen.');return;}
+    if(game.cell(id).owner!=owner||game.cell(id).level!=level||remote&&game.remoteDiamondCost!=premium||defenseSnapshot==null||!defenseSnapshot.sameFormation(EnemyDefenseSnapshot.read(game,id))){message('Gebiet oder Kosten geändert. Bitte erneut wählen.');return;}
     final result=game.fightCards(id,ids,remote:remote,verified:verified(id),confirmed:true);
     widget.changed();
     if(result==null){message('Angriff nicht mehr verfügbar.');return;}
@@ -458,6 +472,11 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
         if(territory.owner.isNotEmpty&&territory.owner!='me'&&restriction(id)==null)...[
           if(!widget.training||widget.guestDemo)...[
             Text('Heldenkarten · ${game.heroDefenders(id).length} gegnerische Karten'),
+            SizedBox(width:double.infinity,child:OutlinedButton.icon(
+              key:const ValueKey('enemyOverview'),
+              onPressed:()=>inspectEnemy(id),icon:const Icon(Icons.visibility_outlined),
+              label:const Text('Verteidigung ansehen'),
+            )),
             SizedBox(width:double.infinity,child:FilledButton.icon(key:const ValueKey('heroCardAttack'),onPressed:game.canDuel(id,'me',remote:false,verified:verified(id))?()=>chooseCardAttack(id,false):null,icon:const Icon(Icons.style),label:const Text('Mit Karten angreifen · 50 G'))),
             SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:game.canDuel(id,'me',remote:true,verified:false)&&game.remoteAllowed?()=>chooseCardAttack(id,true):null,icon:const Icon(Icons.public),label:Text('Karten-Fernangriff · ${Rules.remoteCosts[territory.level-1]} G'))),
             const Text('Klassische Minispiel-Duelle',style:TextStyle(fontSize:11)),
