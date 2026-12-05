@@ -219,7 +219,7 @@ class _GarrisonManagerState extends State<GarrisonManager> {
         Expanded(child:Text('Garnison verwalten',style:Theme.of(context).textTheme.titleLarge)),
         IconButton(tooltip:'Abbrechen',onPressed:saving?null:()=>Navigator.pop(context,false),icon:const Icon(Icons.close)),
       ])),
-      Expanded(child:ListView(padding:const EdgeInsets.symmetric(horizontal:12),children:[
+      Expanded(child:ListView(key:const ValueKey('stationList'),padding:const EdgeInsets.symmetric(horizontal:12),children:[
         Text(stationLabel(g,plot),style:Theme.of(context).textTheme.titleMedium),
         Text('${draft.length}/$cap Heldenplätze belegt',key:const ValueKey('stationCapacity')),
         const SizedBox(height:6),
@@ -247,9 +247,9 @@ class _GarrisonManagerState extends State<GarrisonManager> {
               value:draft[u.id]?.name??'none',
               isExpanded:true,
               items:[
-                DropdownMenuItem(value:'none',child:Text(u.assignment==plot?'Freigeben':'Nicht hier')),
-                const DropdownMenuItem(value:'defense',child:Text('Verteidigung')),
-                const DropdownMenuItem(value:'reserve',child:Text('Angriffsreserve')),
+                DropdownMenuItem(key:ValueKey('stationChoice-${u.id}-none'),value:'none',child:Text(u.assignment==plot?'Freigeben':'Nicht hier')),
+                DropdownMenuItem(key:ValueKey('stationChoice-${u.id}-defense'),value:'defense',child:const Text('Verteidigung')),
+                DropdownMenuItem(key:ValueKey('stationChoice-${u.id}-reserve'),value:'reserve',child:const Text('Angriffsreserve')),
               ],
               onChanged:saving||!eligible(u)?null:(v){if(v!=null)choose(u,v);},
             ),

@@ -16,6 +16,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'game.dart';
 import 'hero_cards.dart';
+import 'military_map.dart';
 import 'heroes.dart';
 import 'grid.dart';
 import 'strings.dart';
@@ -258,6 +259,8 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
     return result;
   }
   Widget building(Territory t,{double size=100,String? id})=>BuildingArt(t.level,size:size,skin:t.owner=='me'?(id==null?game.cosmetic('building'):game.plotCosmetic(id,'building')):'',roof:t.owner=='me'?(id==null?game.cosmetic('roof'):game.plotCosmetic(id,'roof')):'',facade:t.owner=='me'?(id==null?game.cosmetic('facade'):game.plotCosmetic(id,'facade')):'',light:t.owner=='me'?(id==null?game.cosmetic('light'):game.plotCosmetic(id,'light')):'');
+  bool militaryVisible=true;
+  bool get showMilitary=>militaryVisible&&(!widget.training||widget.guestDemo);
   List<Marker> ownerMarkers(){
     if(zoom<16)return [];
     final ids=nearby(10,zoom>=17?4:10);
@@ -268,15 +271,13 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
       final own=t.owner=='me',detail=zoom>=17.5;
       final avatar=zoom>=18?50.0:detail?40.0:28.0;
       final art=zoom>=18.5?132.0:zoom>=18?112.0:detail?94.0:60.0;
+      final military=showMilitary?MilitaryMapData.forPlot(game,key):null;
       markers.add(Marker(point:centerFor(key),width:art+14,height:art+avatar+22,child:GestureDetector(onTap:()=>selectPlot(key),child:Column(mainAxisSize:MainAxisSize.min,children:[
         Row(mainAxisAlignment:MainAxisAlignment.center,children:[FrameAvatar(own?frameByName(game.frame):frames[6],size:avatar,photo:own?game.avatarPhoto:'',animate:false),const SizedBox(width:2),Container(padding:const EdgeInsets.all(2),decoration:BoxDecoration(color:Colors.black87,borderRadius:BorderRadius.circular(4)),child:Text('L${t.level}',style:const TextStyle(color:Colors.white,fontSize:9,fontWeight:FontWeight.bold)))]),
         SizedBox(width:art,height:art,child:Stack(alignment:Alignment.center,children:[
           building(t,size:art,id:key),
-          if(detail&&own&&game.heroStationed(key).isNotEmpty)
-            Positioned(bottom:0,right:0,child:Tooltip(message:'Stationierte Helden',child:Row(mainAxisSize:MainAxisSize.min,children:[
-              for(final u in game.heroStationed(key).take(3))
-                SizedBox(width:art*.28,height:art*.42,child:HeroArt(game:game,kind:u.kind)),
-            ]))),
+          if(military!=null)
+            Positioned.fill(child:MilitaryMapOverlay(key:ValueKey('military-$key'),game:game,data:military,zoom:zoom,size:art)),
         ])),
         if(detail)Container(padding:const EdgeInsets.symmetric(horizontal:3),decoration:BoxDecoration(color:Colors.black87,borderRadius:BorderRadius.circular(3)),child:Text(own?game.nickname:t.owner,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontSize:9,fontWeight:FontWeight.bold)))
       ]))));
@@ -375,6 +376,9 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
           if(gps!=null&&!widget.training)CircleLayer(circles:[CircleMarker(point:gps!,radius:Rules.captureRadiusMeters,useRadiusInMeter:true,color:GameStyle.mint.withValues(alpha:.035),borderColor:GameStyle.teal.withValues(alpha:.75),borderStrokeWidth:1.5)]),
           if(gps!=null)MarkerLayer(markers:[Marker(point:gps!,width:30,height:30,child:GestureDetector(behavior:HitTestBehavior.opaque,onTap:()=>selectPlot(grid.id(gps!)),child:Container(decoration:BoxDecoration(color:Colors.blue,shape:BoxShape.circle,border:Border.all(color:Colors.white,width:3),boxShadow:const [BoxShadow(blurRadius:8,color:Colors.black26)]))))]),
         ]),
+        if(!widget.training||widget.guestDemo)
+          Positioned(left:8,top:8,child:MilitaryMapToggle(
+            enabled:militaryVisible,zoom:zoom,onChanged:()=>setState(()=>militaryVisible=!militaryVisible))),
         if(widget.showTiles)Positioned(right:5,bottom:4,child:Material(color:Colors.white.withValues(alpha:.9),child:InkWell(onTap:()=>launchUrl(Uri.parse('https://www.openstreetmap.org/copyright'),mode:LaunchMode.externalApplication),child:const Padding(padding:EdgeInsets.all(4),child:Text('© OpenStreetMap contributors',style:TextStyle(color:Colors.black,fontSize:10)))))),
         if(kDebugMode&&debugTools&&!widget.training)Positioned(top:8,right:8,child:Material(borderRadius:BorderRadius.circular(8),child:PopupMenuButton<String>(tooltip:'Debug map tools',onSelected:(v){if(v=='gps')simulate(id==null?center:grid.center(id));if(v=='enemy'&&id!=null)seed(id);if(v=='level'&&id!=null&&game.cell(id).owner.isNotEmpty){final t=game.cell(id);t.level=t.level%6+1;widget.changed();}},itemBuilder:(_)=>const [PopupMenuItem(value:'gps',child:Text('GPS hier simulieren')),PopupMenuItem(value:'enemy',child:Text('Gegnerfeld erstellen')),PopupMenuItem(value:'level',child:Text('Gebietslevel ändern'))],icon:const Icon(Icons.bug_report))))
       ]);
