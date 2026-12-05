@@ -31,9 +31,10 @@ Future<void> main() async {
   try {
     final repository=LocalRepository(await SharedPreferences.getInstance());
     final data=await repository.load();
-    final game=data==null?Game():Game.fromJson(data);game.accountRequired=true;if(game.needsTutorial)game.dark=true;
+    final game=data==null?Game.newCampaign():Game.fromJson(data);game.strategic=true;game.accountRequired=true;if(game.needsTutorial)game.dark=true;
     final h3=await const H3Factory().load();
     final grid=WorldGrid(h3);
+    game.travelTime=(source,target){if(source==null)return 5;try{final km=const Distance().as(LengthUnit.Kilometer,grid.center(source),grid.center(target));return km<=1?5:km<=5?15:km<=20?30:km<=100?60:120;}catch(_){return 120;}};
     final region=await DachRegion.load(rootBundle);
     final regionCache=BoundedCache<String,String?>(5000);
     game.geographicRestriction=(id)=>regionCache.get(id,(){
@@ -71,12 +72,12 @@ class _ConqaroState extends State<Conqaro> {
   Game get game=>guide?training!:(guestDemo??real);
   void startGuestDemo(){
     final demo=Game()..tick()..completeTutorial();
-    demo.gold=100000;demo.diamonds=1000;demo.nickname='Demo';
+    demo.gold=100000;demo.diamonds=1000;demo.nickname='Demo';demo.strategic=true;demo.travelTime=real.travelTime;
     demo.dark=real.dark;demo.sound=real.sound;demo.vibration=real.vibration;
     for(final k in allHeroKinds.where((k)=>k.tier>0)){demo.heroes.add(k.id);}
     const center=LatLng(47.437,9.138);
     final home=widget.grid.id(center);
-    demo.seed(home,owner:'me',level:3);
+    demo.seed(home,owner:'me',level:3);demo.cell(home).barracks=3;
     final others=widget.grid.nearby(center,10,1).map((id)=>id.toRadixString(16)).where((id)=>id!=home).toList();
     for(var i=0;i<others.length&&i<3;i++){demo.seed(others[i],owner:['Atlas','Nova','Orion'][i],level:i+1);}
     setState((){guestDemo=demo;tab=0;welcome=false;});
@@ -104,10 +105,10 @@ class _ConqaroState extends State<Conqaro> {
     splashTimer=Timer(const Duration(milliseconds:1500),(){if(mounted)setState((){splash=false;if(real.canPlay&&real.needsTutorial)openWelcome();});});
     timer=Timer.periodic(const Duration(seconds:1),(_){
       final old=game.day;
-      final n=game.duels.length;
+      final n=game.duels.length+game.sieges.length+game.marches.length+game.recruits.length;
       final balance=game.gold;final presence=game.rentCooldown.length+game.visited.length;
       game.tick();
-      if(old!=game.day||n!=game.duels.length||balance!=game.gold||presence!=game.rentCooldown.length+game.visited.length){changed();}
+      if(old!=game.day||n!=game.duels.length+game.sieges.length+game.marches.length+game.recruits.length||balance!=game.gold||presence!=game.rentCooldown.length+game.visited.length){changed();}
     });
   }
   void changed(){
@@ -188,7 +189,7 @@ class _ConqaroState extends State<Conqaro> {
             WorldPage(game:game,grid:widget.grid,changed:changed,active:tab==0,training:guide||guestDemo!=null,guestDemo:guestDemo!=null,trainingTarget:trainingOwn,trainingStep:guestDemo!=null?4:guideStep,trainingCenter:guestDemo!=null?const LatLng(47.437,9.138):demoCenter,showTiles:widget.showTiles,key:mapKey),
             TickerMode(enabled:tab==1,child:RankingsPage(game:game)),
             TickerMode(enabled:tab==2,child:ShopPage(game:game,changed:changed)),
-            TickerMode(enabled:tab==3,child:ProfilePage(game:game,changed:changed,guide:guide||guestDemo!=null?null:(){setState(openWelcome);},logout:!guide&&guestDemo==null&&real.accountRequired?(){real.signOutLocal();changed();}:null,reset:kDebugMode&&WorldPageState.debugTools&&!guide&&guestDemo==null?(){real=Game()..accountRequired=widget.game.accountRequired..geographicRestriction=widget.game.geographicRestriction..tick();changed();}:null)),
+            TickerMode(enabled:tab==3,child:ProfilePage(game:game,changed:changed,guide:guide||guestDemo!=null?null:(){setState(openWelcome);},logout:!guide&&guestDemo==null&&real.accountRequired?(){real.signOutLocal();changed();}:null,reset:kDebugMode&&WorldPageState.debugTools&&!guide&&guestDemo==null?(){real=Game.newCampaign()..accountRequired=widget.game.accountRequired..geographicRestriction=widget.game.geographicRestriction..tick();changed();}:null)),
           ]);
             if(!guide)return pages;
             final coach=GuideCoach(step:guideStep,next:()=>advanceGuide(context),skip:()=>leaveGuide(),canSkip:!mandatoryDemo||guideStep>=4);

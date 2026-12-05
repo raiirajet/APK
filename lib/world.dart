@@ -19,6 +19,7 @@ import 'hero_cards.dart';
 import 'military_map.dart';
 import 'enemy_overview.dart';
 import 'battle_scene.dart';
+import 'campaign.dart';
 import 'heroes.dart';
 import 'grid.dart';
 import 'strings.dart';
@@ -307,6 +308,16 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
     final plan=await showArmyAttackSelection(context,game,id,remote:remote,changed:widget.changed);
     if(plan==null||!mounted||!checkArea(id)||!checkMotion())return;
     if(game.cell(id).owner!=owner||game.cell(id).level!=level||remote&&game.remoteDiamondCost!=premium||defenseSnapshot==null||!defenseSnapshot.sameFormation(EnemyDefenseSnapshot.read(game,id))){message('Gebiet oder Kosten geändert. Bitte erneut wählen.');return;}
+    if(game.strategic){
+      final type=await showDialog<CampaignAttack>(context:context,builder:(c)=>SimpleDialog(title:const Text('Angriffsart wählen'),children:[
+        SimpleDialogOption(onPressed:()=>Navigator.pop(c,CampaignAttack.siege),child:const Text('Belagerung · 24 Stunden\nGrundstück erobern')),
+        SimpleDialogOption(onPressed:()=>Navigator.pop(c,CampaignAttack.raid),child:const Text('Überfall · 12 Stunden\n10 % Goldbeute, maximal 100 Gold')),
+      ]));
+      if(type==null||!mounted||!checkArea(id)||!checkMotion())return;
+      if(game.cell(id).owner!=owner||game.cell(id).level!=level||remote&&game.remoteDiamondCost!=premium){message('Konditionen geändert.');return;}
+      final ok=game.startSiege(id,plan,remote:remote,verified:verified(id),type:type);
+      widget.changed();message(ok?'Angriff angekündigt. Helden sind bis zur Schlacht gebunden.':'Angriff nicht verfügbar.');return;
+    }
     final result=game.fightArmy(id,plan,remote:remote,verified:verified(id),confirmed:true);
     widget.changed();
     if(result==null){message('Angriff nicht mehr verfügbar.');return;}
@@ -320,6 +331,10 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
   });
   Future<void> chooseBotAttack(String id)=>runAction(() async {
     if(!checkArea(id)||!checkMotion())return;
+    if(game.strategic){
+      final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Bot-Belagerung testen'),content:const Text('Atlas kündigt einen Angriff an. Du hast 24 Stunden, um deine Verteidigung vorzubereiten. Das Gebiet kann nach Fristablauf verloren gehen.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Abbrechen')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Ankündigen'))]));
+      if(ok==true&&mounted&&checkArea(id)){final started=game.announceBotSiege(id);widget.changed();message(started?'Belagerung angekündigt · 24 Std.':'Gebiet geschützt oder Angriff läuft.');}return;
+    }
     final preview=game.heroDefensePreview(id);
     final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Bot-Verteidigung testen'),content:Text('Atlas: ${heroNumber(preview.attack)} ATK · Deine Garnison: ${heroNumber(preview.defense)} DEF. Achtung: Bei Niederlage geht das Gebiet wirklich verloren.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Abbrechen')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Kampf starten'))]));
     if(ok!=true||!mounted||!checkArea(id)||!checkMotion())return;
@@ -469,6 +484,7 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
             OutlinedButton.icon(onPressed:()=>showHospital(context,game,widget.changed,plot:id),icon:const Icon(Icons.local_hospital_outlined),label:Text('Lazarett L${territory.hospitalLevel}')),
             OutlinedButton.icon(onPressed:game.canManageStation(id)?()=>showReinforcements(context,game,widget.changed,target:id):null,icon:const Icon(Icons.group_add_outlined),label:const Text('Verstärken')),
           ]),
+          if(game.strategic&&game.siegeAt(id)!=null)Text('Belagerung · noch ${heroRecoveryLabel(game.siegeAt(id)!.deadline-game.now)}'),
           if(!game.protected(id)&&!game.busy(id))TextButton(onPressed:()=>chooseBotAttack(id),child:const Text('Bot-Angriff testen')),
         ],
         if(territory.owner=='me'&&widget.training&&widget.trainingStep==3&&id==widget.trainingTarget)SizedBox(width:double.infinity,child:FilledButton(style:FilledButton.styleFrom(backgroundColor:Colors.amber,foregroundColor:Colors.black),onPressed:(){if(game.upgrade(id))feedback();widget.changed();},child:const Text('Haus bauen · 100 G'))),
@@ -484,12 +500,12 @@ class WorldPageState extends State<WorldPage> with WidgetsBindingObserver {
               onPressed:()=>inspectEnemy(id),icon:const Icon(Icons.visibility_outlined),
               label:const Text('Verteidigung ansehen'),
             )),
-            SizedBox(width:double.infinity,child:FilledButton.icon(key:const ValueKey('heroCardAttack'),onPressed:game.canDuel(id,'me',remote:false,verified:verified(id))?()=>chooseCardAttack(id,false):null,icon:const Icon(Icons.style),label:const Text('Mit Karten angreifen · 50 G'))),
+            SizedBox(width:double.infinity,child:FilledButton.icon(key:const ValueKey('heroCardAttack'),onPressed:game.canDuel(id,'me',remote:false,verified:verified(id))?()=>chooseCardAttack(id,false):null,icon:const Icon(Icons.style),label:Text(game.strategic?'Angriff ankündigen · 50 G':'Mit Karten angreifen · 50 G'))),
             SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:game.canDuel(id,'me',remote:true,verified:false)&&game.remoteAllowed?()=>chooseCardAttack(id,true):null,icon:const Icon(Icons.public),label:Text('Karten-Fernangriff · ${Rules.remoteCosts[territory.level-1]} G'))),
-            const Text('Klassische Minispiel-Duelle',style:TextStyle(fontSize:11)),
+            if(!game.strategic)const Text('Klassische Minispiel-Duelle',style:TextStyle(fontSize:11)),
           ],
           const SizedBox(height:5),SizedBox(width:double.infinity,child:GameButton(onPressed:!game.busy(id)?()=>buyOffer(id):null,child:Text('Kaufangebot ab ${territory.minimumPrice} G'))),
-          Row(children:[
+          if(!game.strategic)Row(children:[
             Expanded(child:GameButton(danger:true,onPressed:game.canDuel(id,'me',remote:false,verified:verified(id))?()=>chooseAttack(id,false):null,child:const Text('Duell · 50 G'))),
             const SizedBox(width:6),Expanded(child:GameButton(danger:true,onPressed:game.canDuel(id,'me',remote:true,verified:false)&&game.remoteAllowed?()=>chooseAttack(id,true):null,child:FittedBox(fit:BoxFit.scaleDown,child:Row(mainAxisSize:MainAxisSize.min,children:[Text('Fern · ${Rules.remoteCosts[territory.level-1]} G'),if(game.remoteUsed)...[const Text(' + '),const CurrencyPrice(10)]]))))
           ])

@@ -4,6 +4,7 @@ import 'game.dart';
 import 'heroes.dart';
 import 'battle_scene.dart';
 import 'military_ui.dart';
+import 'campaign.dart';
 
 const cardGold=Color(0xffd7b66f);
 const cardGreen=Color(0xff102c26);
@@ -42,7 +43,7 @@ class HeroCard extends StatelessWidget{
           Expanded(child:Text('${k.tierName} · Lv ${unit.level}',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(color:color,fontSize:10)))]),
         Expanded(child:HeroArt(game:game,kind:k)),
         Row(children:[const Icon(Icons.gavel,color:Color(0xffec947f),size:15),const SizedBox(width:3),Text(heroNumber(unit.attack),style:const TextStyle(color:Color(0xffec947f),fontWeight:FontWeight.bold)),const Spacer(),const Icon(Icons.shield,color:Color(0xff8ec8f4),size:15),const SizedBox(width:3),Text(heroNumber(unit.defense),style:const TextStyle(color:Color(0xff8ec8f4),fontWeight:FontWeight.bold))]),
-        if(showState)Text(injured?'Lazarett ${((unit.readyAt-game.now)/60000).ceil()} min':unit.assignment==null?'Einsatzbereit':unit.role.label,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white70,fontSize:10)),
+        if(showState)Text(game.heroCommitted(unit.id)?game.heroStatus(unit):injured?'Lazarett ${((unit.readyAt-game.now)/60000).ceil()} min':unit.assignment==null?'Einsatzbereit':unit.role.label,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white70,fontSize:10)),
       ]))));
   }
 }
@@ -68,9 +69,10 @@ class _HeroCardsPageState extends State<HeroCardsPage>{
       SizedBox(height:270,width:300,child:HeroArt(game:g,kind:u.kind)),
       Text('${u.kind.rarity} · Level ${u.level} · ATK ${heroNumber(u.attack)} · DEF ${heroNumber(u.defense)}'),
       Text(u.kind.ability),Text(u.assignment!=null?'${u.role.label} · ${stationLabel(g,u.assignment!)}':u.ready(g.now)?'Einsatzbereit':'Im Lazarett · ${heroRecoveryLabel(u.readyAt-g.now)}'),
-    ])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Schliessen')),if(u.assignment==null&&u.ready(g.now)&&u.level<10)FilledButton(onPressed:g.gold>=u.kind.price*u.level?(){if(g.trainCard(u.id)){Navigator.pop(c);update();}}:null,child:Text('Training · ${u.kind.price*u.level} G'))]));
+    ])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('Schliessen')),if(u.assignment==null&&!g.heroCommitted(u.id)&&u.ready(g.now)&&u.level<10)FilledButton(onPressed:g.gold>=u.kind.price*u.level?(){if(g.trainCard(u.id)){Navigator.pop(c);update();}}:null,child:Text('Training · ${u.kind.price*u.level} G'))]));
   }
   Future<void> recruit()async{
+    if(g.strategic){await showCampaignRecruitment(context,g,update);return;}
     await showModalBottomSheet<void>(context:context,isScrollControlled:true,builder:(c)=>SafeArea(child:FractionallySizedBox(heightFactor:.85,child:ListView(padding:const EdgeInsets.all(16),children:[
       Text('Rekrutieren · ${g.gold} Gold',style:Theme.of(c).textTheme.headlineSmall),
       for(final k in allHeroKinds.where((k)=>tierFilter==null||k.tier==tierFilter))ListTile(leading: SizedBox(width:48,child:HeroArt(game:g,kind:k)),title:Text(k.title),subtitle:Text('${k.rarity} · ATK ${k.attack} / DEF ${k.defense}'),trailing:FilledButton(onPressed:g.gold>=k.price&&g.heroes.units.length<200?(){if(g.recruitCard(k.id)){Navigator.pop(c);update();}}:null,child:Text('${k.price} G'))),
@@ -91,6 +93,7 @@ class _HeroCardsPageState extends State<HeroCardsPage>{
       const Text('Angriff: gegnerisches Gebiet auf der Karte antippen. Verteidigung: eigenes Gebiet antippen und Karten stationieren.'),
       Wrap(spacing:8,runSpacing:6,children:[
         FilledButton.icon(onPressed:recruit,icon:const Icon(Icons.add),label:const Text('Rekrutieren')),
+        if(g.strategic)OutlinedButton.icon(onPressed:()=>showCampaignHQ(context,g,update),icon:const Icon(Icons.shield),label:const Text('Hauptquartier')),
         OutlinedButton.icon(onPressed:()=>showCardSelection(context,g,practice:true),icon:const Icon(Icons.play_arrow),label:const Text('Übungskampf')),
         OutlinedButton.icon(key:const ValueKey('heroHospital'),onPressed:()async{
           await showHospital(context,g,update);if(mounted)setState((){});
@@ -109,7 +112,7 @@ class _HeroCardsPageState extends State<HeroCardsPage>{
       if(catalog)for(final k in kinds)Card(child:ListTile(
         leading:SizedBox(width:48,child:HeroArt(game:g,kind:k)),
         title:Text(k.title),subtitle:Text('ATK ${k.attack} / DEF ${k.defense} · ${owned.contains(k.id)?'Gesammelt':'Noch nicht gesammelt'}'),
-        trailing:FilledButton(onPressed:g.gold>=k.price&&units.length<200?(){if(g.recruitCard(k.id))update();}:null,child:Text('${k.price} G')))),
+        trailing:FilledButton(onPressed:g.strategic?()=>showCampaignRecruitment(context,g,update):g.gold>=k.price&&units.length<200?(){if(g.recruitCard(k.id))update();}:null,child:Text(g.strategic?'Ausbilden':'${k.price} G')))),
       const SizedBox(height:10),
       if(!catalog&&visible.isEmpty)const Text('Keine Karten dieser Stufe. Im Katalog kannst du sie rekrutieren.'),
       if(!catalog)cardGrid(visible,g,{},detail),
@@ -243,8 +246,8 @@ class _GarrisonManagerState extends State<GarrisonManager> {
     original={for(final u in g.heroes.units)u.id:(u.assignment,u.role)};
     draft={for(final u in g.heroStationed(plot))u.id:u.role};
   }
-  bool eligible(HeroUnit u)=>u.ready(g.now)&&
-    (u.assignment==null||u.assignment==plot||g.canManageStation(u.assignment!));
+  bool eligible(HeroUnit u)=>u.ready(g.now)&&!g.heroCommitted(u.id)&&
+    (u.assignment==null||u.assignment==plot||!g.strategic&&g.canManageStation(u.assignment!));
   void choose(HeroUnit u,String value){
     setState((){
       if(value=='none'){draft.remove(u.id);error=null;return;}
@@ -430,14 +433,14 @@ class _ReinforcementPageState extends State<ReinforcementPage>{
     if(sending||dest==null||ids.isEmpty)return;
     setState(()=>sending=true);
     final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Verstärkung entsenden?'),
-      content:Text('${ids.length} Helden werden sofort als ${chosenRole.label} nach ${stationLabel(g,dest)} verschoben.${origin==null?'':' Die bisherige Garnison wird entsprechend schwächer.'} Keine Reisekosten.'),
+      content:Text('${ids.length} Helden werden als ${chosenRole.label} nach ${stationLabel(g,dest)} verschoben.${g.strategic?' Reisezeit: ${g.marchMinutes(origin,dest)} Minuten.':''}${origin==null?'':' Die bisherige Garnison wird entsprechend schwächer.'} Keine Reisekosten.'),
       actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Abbrechen')),
         FilledButton(key:const ValueKey('confirmReinforcement'),onPressed:()=>Navigator.pop(c,true),child:const Text('Entsenden'))]));
     if(!mounted)return;
     if(ok!=true){setState(()=>sending=false);return;}
     final success=g.reinforcePlot(dest,origin,ids,chosenRole);
     widget.changed();if(!mounted)return;
-    setState((){sending=false;if(success)selected.clear();error=success?'Verstärkung angekommen.':'Verstärkung nicht möglich. Besitz, Kapazität oder Helden haben sich geändert.';});
+    setState((){sending=false;if(success)selected.clear();error=success?(g.strategic?'Verstärkung unterwegs.':'Verstärkung angekommen.'):'Verstärkung nicht möglich. Besitz, Kapazität oder Helden haben sich geändert.';});
   }
   @override Widget build(BuildContext context){
     final plots=g.armySources;
@@ -464,6 +467,7 @@ class _ReinforcementPageState extends State<ReinforcementPage>{
           label:Text(r.label),selected:role==r,onSelected:sending?null:(_)=>setState(()=>role=r))]),
         const SizedBox(height:6),
         FormationChange(before:before,after:after),
+        if(g.strategic&&dest!=null)Text('Reisezeit: ${g.marchMinutes(source,dest)} Minuten · Ankunft vor Belagerungsfrist erforderlich.'),
         const SizedBox(height:8),
         Text('Helden auswählen · ${selected.length}/$free freie Plätze',key:const ValueKey('reinforceCount'),style:Theme.of(context).textTheme.titleMedium),
         if(candidates.isEmpty)const Text('Keine einsatzbereiten Helden an diesem Ausgangspunkt.'),
@@ -654,7 +658,7 @@ class _ArmyComposerState extends State<ArmyComposer>{
       Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(attacking)OutlinedButton(onPressed:valid&&g.heroes.armies.length<maxArmyTemplates?saveTemplate:null,child:const Text('Als Vorlage speichern')),
         FilledButton(key:const ValueKey('saveArmy'),onPressed:!valid?null:attacking?(g.gold>=fee&&g.diamonds>=diamonds?confirmAttack:null):saveTemplate,
-          child:Text(attacking?(battle.attackerWins?'Angriff bestätigen · $fee G':'Trotz Niederlageprognose · $fee G'):'Armee speichern')),
+          child:Text(attacking?(g.strategic?'Angriff vorbereiten · $fee G':battle.attackerWins?'Angriff bestätigen · $fee G':'Trotz Niederlageprognose · $fee G'):'Armee speichern')),
       ])),
     ])));
   }
@@ -705,4 +709,96 @@ Future<Set<int>?> showCardSelection(BuildContext context,Game g,{String? cell,bo
 }
 Future<void> showCardReport(BuildContext context,Game g,bool won)async{
   await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:Row(children:[Icon(won?Icons.emoji_events:Icons.shield_outlined,color:won?Colors.amber:Colors.redAccent),const SizedBox(width:8),Text(won?'Sieg!':'Niederlage')]),content:SingleChildScrollView(child:Text(g.heroes.reports.first.replaceAll(' · ','\n'))),actions:[FilledButton(onPressed:()=>Navigator.pop(c),child:const Text('Weiter'))]));
+}
+
+Future<void> showCampaignRecruitment(BuildContext context,Game g,VoidCallback changed)=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>CampaignRecruitment(game:g,changed:changed)));
+class CampaignRecruitment extends StatefulWidget{
+ final Game game;final VoidCallback changed;
+ const CampaignRecruitment({super.key,required this.game,required this.changed});
+ @override State<CampaignRecruitment> createState()=>_CampaignRecruitmentState();
+}
+class _CampaignRecruitmentState extends State<CampaignRecruitment>{
+ Timer? timer;
+ Game get g=>widget.game;
+ @override void initState(){super.initState();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState((){});});}
+ @override void dispose(){timer?.cancel();super.dispose();}
+ void change(){widget.changed();if(mounted)setState((){});}
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Kaserne & Rekrutierung')),body:ListView(padding:const EdgeInsets.all(12),children:[
+  Text('${g.gold} Gold · Kaserne Stufe ${g.bestBarracks} · ${g.recruits.length}/${g.bestBarracks} Ausbildungsplätze'),
+  const Text('Neue Helden erscheinen erst nach abgeschlossener Ausbildung.'),
+  for(final id in g.armySources)Card(child:ListTile(title:Text(stationLabel(g,id)),subtitle:Text('Kaserne L${g.cell(id).barracks} / ${g.cell(id).level.clamp(1,4)}'),
+    trailing:g.cell(id).barracks<g.cell(id).level.clamp(1,4)?FilledButton(onPressed:g.gold>=barracksCosts[g.cell(id).barracks]?()async{
+      final cost=barracksCosts[g.cell(id).barracks],old=g.cell(id).barracks;
+      final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Kaserne ausbauen?'),content:Text('$cost Gold'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Abbrechen')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Bauen'))]));
+      if(ok==true&&mounted&&g.cell(id).barracks==old&&g.upgradeBarracks(id))change();
+    }:null,child:Text('${barracksCosts[g.cell(id).barracks]} G')):null)),
+  if(g.armySources.isEmpty)const Text('Beanspruche zuerst ein eigenes Grundstück.'),
+  const Divider(),Text('In Ausbildung',style:Theme.of(context).textTheme.titleLarge),
+  if(g.recruits.isEmpty)const Text('Keine laufenden Ausbildungen.'),
+  for(final r in g.recruits)ListTile(title:Text(heroKind(r.kind)!.title),subtitle:Text('Noch ${heroRecoveryLabel(r.readyAt-g.now)}')),
+  const Divider(),Text('Kämpfer ausbilden',style:Theme.of(context).textTheme.titleLarge),
+  for(final k in allHeroKinds)Card(child:ListTile(
+    leading:SizedBox(width:42,height:56,child:HeroArt(game:g,kind:k)),title:Text(k.title),
+    subtitle:Text('Kaserne L${requiredBarracks(k)} · ${recruitMinutes(k)} Min.'),
+    trailing:FilledButton(onPressed:g.canRecruitCampaign(k.id)?()async{
+      final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:Text('${k.title} ausbilden?'),content:Text('${recruitPrice(k)} Gold · ${recruitMinutes(k)} Minuten'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Abbrechen')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Ausbilden'))]));
+      if(ok==true&&mounted&&g.queueRecruit(k.id))change();
+    }:null,child:Text('${recruitPrice(k)} G')))),
+ ]));
+}
+class CampaignSummary extends StatelessWidget{
+ final Game game;final VoidCallback changed;
+ const CampaignSummary({super.key,required this.game,required this.changed});
+ @override Widget build(BuildContext context){
+  final g=game;
+  final labels=['Frei','Verteidigung','Angriffsreserve','Im Angriff','Unterwegs','Lazarett'];
+  return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text('Militärisches Hauptquartier',style:Theme.of(context).textTheme.titleLarge),
+    Text('${g.heroes.units.length} Helden im Gesamtbestand · ${g.recruits.length} in Ausbildung'),
+    for(final label in labels)Row(children:[Expanded(child:Text(label)),Text('${g.heroes.units.where((u)=>g.heroStatus(u)==label).length}',style:const TextStyle(fontWeight:FontWeight.bold))]),
+    if(g.incomingSieges.isNotEmpty)Text('${g.incomingSieges.length} eingehende Angriffe!',style:const TextStyle(color:Colors.orange,fontWeight:FontWeight.bold)),
+    FilledButton.icon(onPressed:()=>showCampaignHQ(context,g,changed),icon:const Icon(Icons.shield),label:const Text('Inventar & Verteidigung')),
+  ])));
+ }
+}
+Future<void> showCampaignHQ(BuildContext context,Game g,VoidCallback changed)=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>CampaignHQ(game:g,changed:changed)));
+class CampaignHQ extends StatefulWidget{
+ final Game game;final VoidCallback changed;
+ const CampaignHQ({super.key,required this.game,required this.changed});
+ @override State<CampaignHQ> createState()=>_CampaignHQState();
+}
+class _CampaignHQState extends State<CampaignHQ>{
+ Timer? timer;
+ Game get g=>widget.game;
+ @override void initState(){super.initState();timer=Timer.periodic(const Duration(seconds:1),(_){if(mounted)setState((){});});}
+ @override void dispose(){timer?.cancel();super.dispose();}
+ void change(){widget.changed();if(mounted)setState((){});}
+ @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Hauptquartier')),body:ListView(padding:const EdgeInsets.all(12),children:[
+  Text('Streitkräfte · ${g.heroes.units.length}',style:Theme.of(context).textTheme.titleLarge),
+  Wrap(spacing:6,runSpacing:4,children:[
+    OutlinedButton(onPressed:()=>showCampaignRecruitment(context,g,change),child:const Text('Rekrutieren')),
+    OutlinedButton(onPressed:()=>showOwnedGarrisons(context,g,change),child:const Text('Garnisonen')),
+    OutlinedButton(onPressed:()=>showReinforcements(context,g,change),child:const Text('Verstärken')),
+    OutlinedButton(onPressed:()=>showHospital(context,g,change),child:const Text('Lazarett')),
+  ]),
+  const Text('Lokale Testwelt: Fristen werden beim Öffnen der App nachgeholt. Kein echter Online-Angriff.'),
+  const Divider(),Text('Eingehende Angriffe',style:Theme.of(context).textTheme.titleLarge),
+  if(g.incomingSieges.isEmpty)const Text('Keine eingehenden Angriffe.'),
+  for(final s in g.incomingSieges)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text('${s.attacker} · ${s.type.label} · ${stationLabel(g,s.target)}'),
+    Text('Noch ${heroRecoveryLabel(s.deadline-g.now)}',style:const TextStyle(fontWeight:FontWeight.bold,color:Colors.orange)),
+    PowerComparison(battle:g.siegePreview(s),attackCount:g.siegeAttackers(s).length,defenseCount:g.heroGarrison(s.target).length,playerAttacks:false,attackTitle:s.attacker,defenseTitle:'Deine Verteidigung'),
+    FilledButton(onPressed:()=>showGarrisonManager(context,g,s.target,change),child:const Text('Verteidigung vorbereiten')),
+    OutlinedButton(onPressed:()=>showReinforcements(context,g,change,target:s.target),child:const Text('Verstärkung anfordern')),
+  ]))),
+  const Divider(),Text('Eigene Angriffe',style:Theme.of(context).textTheme.titleLarge),
+  if(g.outgoingSieges.isEmpty)const Text('Keine laufenden Angriffe.'),
+  for(final s in g.outgoingSieges)ListTile(title:Text('${s.type.label} gegen ${s.defender}'),subtitle:Text('${s.units.length} gebundene Helden · noch ${heroRecoveryLabel(s.deadline-g.now)}')),
+  const Divider(),Text('Truppenbewegungen',style:Theme.of(context).textTheme.titleLarge),
+  for(final m in g.marches)ListTile(title:Text('${m.units.length} Helden → ${stationLabel(g,m.target)}'),subtitle:Text('Noch ${heroRecoveryLabel(m.arrival-g.now)}')),
+  if(g.marches.isEmpty)const Text('Keine Truppen unterwegs.'),
+  const Divider(),Text('Inventar',style:Theme.of(context).textTheme.titleLarge),
+  for(final u in g.heroes.units)ListTile(leading:SizedBox(width:40,height:52,child:HeroArt(game:g,kind:u.kind)),title:Text('${u.kind.title} · #${u.id}'),subtitle:Text('${g.heroStatus(u)}${u.assignment==null?'':' · ${stationLabel(g,u.assignment!)}'}')),
+  if(g.lastHeroReplay!=null)OutlinedButton(onPressed:()=>showBattleReplay(context,g.lastHeroReplay!),child:const Text('Letzten Kampf ansehen')),
+ ]));
 }
