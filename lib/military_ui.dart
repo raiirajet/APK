@@ -75,7 +75,7 @@ class PowerComparison extends StatelessWidget{
         SizedBox(width:b.maxWidth*share*progress,height:10,child:ColoredBox(color:a)),
         SizedBox(width:b.maxWidth*(1-share)*progress,height:10,child:ColoredBox(color:d)),
       ])))),
-      if(progress>=1)Text('${(share*100).toStringAsFixed(1)} % / ${((1-share)*100).toStringAsFixed(1)} % · Kraftanteile, keine Gewinnchance',style:TextStyle(color:ink.withValues(alpha:.75),fontSize:11)),
+      if(progress>=1)Text(battle.attack+battle.defense==0?'Keine Kampfkraft vorhanden.':'${(share*100).toStringAsFixed(1)} % / ${((1-share)*100).toStringAsFixed(1)} % · Kraftanteile, keine Gewinnchance',style:TextStyle(color:ink.withValues(alpha:.75),fontSize:11)),
       if(showOutcome)...[
         const SizedBox(height:6),
         Text(strengthAssessment(battle,playerAttacks:playerAttacks),style:TextStyle(color:status,fontWeight:FontWeight.bold,fontSize:18)),

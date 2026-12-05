@@ -33,7 +33,9 @@ void main(){
   expect(g.saveHeroStationing('home',{a.id:HeroRole.defense}),true);
   await tester.pumpWidget(MaterialApp(home:ReinforcementPage(game:g,changed:(){},initialTarget:'home')));
   final choice=find.byKey(ValueKey('reinforceHero-${b.id}'));
-  await tester.scrollUntilVisible(choice,150);await tester.ensureVisible(choice);
+  await tester.scrollUntilVisible(choice,150);await tester.pumpAndSettle();
+  await Scrollable.ensureVisible(tester.element(choice),alignment:.5);await tester.pumpAndSettle();
+  expect(choice.hitTestable(),findsOneWidget);
   await tester.tap(choice.hitTestable());await tester.pumpAndSettle();
   expect(b.assignment,isNull);
   await tester.tap(find.byKey(const ValueKey('sendReinforcement')).hitTestable());await tester.pumpAndSettle();

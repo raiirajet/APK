@@ -555,6 +555,40 @@ class _ArmyComposerState extends State<ArmyComposer>{
   }
   @override void dispose(){name.dispose();super.dispose();}
   ArmyAttackPlan get plan=>ArmyAttackPlan(source,selected);
+  Future<void> confirmAttack()async{
+    if(!attacking||!g.validArmyPlan(plan))return;
+    final proposed=plan;
+    final preview=g.armyAttackPreview(widget.target!,proposed);
+    if(!preview.attackerWins){
+      final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
+        title:const Text('Voraussichtliche Niederlage'),
+        content:Text('Dein Angriff: ${heroNumber(preview.attack)}. Gegnerische Verteidigung: ${heroNumber(preview.defense)}. ${preview.attack==preview.defense?'Gleichstand gewinnt die Verteidigung.':'Deine Armee ist unterlegen.'} Bei einem bestätigten Angriff gehen die Kosten auch bei einer Niederlage verloren.'),
+        actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Armee verbessern')),
+          FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Trotzdem angreifen'))]));
+      if(!mounted||ok!=true)return;
+    }
+    if(!mounted||!g.validArmyPlan(proposed))return;
+    Navigator.pop(context,proposed);
+  }
+  void suggestFormation(List<HeroUnit> eligible){
+    final sorted=[...eligible]..sort((a,b)=>a.id.compareTo(b.id));
+    final ids=<int>{};
+    double score(Set<int> current){
+      final formation=ArmyAttackPlan(source,current);
+      final power=attacking?g.armyAttackPreview(widget.target!,formation):calculateHeroBattle(g.armyAvailable(formation),[],1);
+      return power.attack-power.defense;
+    }
+    while(ids.length<heroAttackSlots&&ids.length<sorted.length){
+      HeroUnit? best;double? bestScore;
+      for(final u in sorted.where((u)=>!ids.contains(u.id))){
+        final next=score({...ids,u.id});
+        if(bestScore==null||next>bestScore){best=u;bestScore=next;}
+      }
+      if(best==null)break;
+      ids.add(best.id);
+    }
+    setState((){selected=ids;error=null;});
+  }
   void load(ArmyTemplate a){setState((){source=a.source;selected={...a.unitIds};name.text=a.name;error=null;});}
   void saveTemplate(){
     if(g.saveArmyTemplate(name.text,plan,editId:attacking?null:widget.template?.id)){
@@ -597,10 +631,7 @@ class _ArmyComposerState extends State<ArmyComposer>{
         if(ready.length!=selected.length)const Text('Nicht alle gespeicherten Helden sind verfügbar. Entferne nicht verfügbare Karten oder wähle passende Ersatzhelden.',style:TextStyle(color:Colors.orange)),
         Wrap(spacing:8,children:[
           TextButton(onPressed:()=>setState(()=>selected.clear()),child:const Text('Leeren')),
-          TextButton(onPressed:()=>setState((){
-            final sorted=[...eligible]..sort((a,b)=>b.attack.compareTo(a.attack));
-            selected=sorted.take(heroAttackSlots).map((u)=>u.id).toSet();
-          }),child:const Text('Höchste Angriffswerte')),
+          TextButton(onPressed:()=>suggestFormation(eligible),child:const Text('Formation vorschlagen')),
           if(ready.length!=selected.length)TextButton(onPressed:()=>setState(()=>selected=ready.map((u)=>u.id).toSet()),child:const Text('Nicht verfügbare entfernen')),
         ]),
         if(eligible.isEmpty)const Text('Keine verfügbaren Helden an diesem Ausgangspunkt.'),
@@ -622,7 +653,7 @@ class _ArmyComposerState extends State<ArmyComposer>{
       ])),
       Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(attacking)OutlinedButton(onPressed:valid&&g.heroes.armies.length<maxArmyTemplates?saveTemplate:null,child:const Text('Als Vorlage speichern')),
-        FilledButton(key:const ValueKey('saveArmy'),onPressed:!valid?null:attacking?(g.gold>=fee&&g.diamonds>=diamonds?()=>Navigator.pop(context,plan):null):saveTemplate,
+        FilledButton(key:const ValueKey('saveArmy'),onPressed:!valid?null:attacking?(g.gold>=fee&&g.diamonds>=diamonds?confirmAttack:null):saveTemplate,
           child:Text(attacking?(battle.attackerWins?'Angriff bestätigen · $fee G':'Trotz Niederlageprognose · $fee G'):'Armee speichern')),
       ])),
     ])));
